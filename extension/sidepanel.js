@@ -12,9 +12,9 @@
  *   - each transcript segment owns one persistent DOM node, reused for its lifetime;
  *   - a node is touched only when its own text actually changed, which means
  *     finalised text is never mutated again;
- *   - any node the current selection intersects is left alone entirely until the
- *     selection clears, so the live interim line cannot yank text out from under a
- *     drag in progress.
+ *   - selected text and text before it stay unchanged until the selection clears,
+ *     so a correction cannot reflow the selected passage;
+ *   - pointer-down holds rendering before a drag has created a selection.
  */
 import { Transcriber, TranscriptStore, buildAudioGraph, formatClock } from './transcriber.js';
 import * as prefs from './prefs.js';
@@ -227,6 +227,10 @@ async function armCaptureAttempt({ retries = 0 } = {}) {
   await teardown();
   try {
     const res = await workerRequest({ type: 'GET_STREAM_ID', tabId: targetTabId });
+    // The worker returns Chrome failures as replies, not rejected promises.
+    // Route this conflict through the same retry and recovery message as a
+    // getUserMedia exception; leave other reply flags (needsInvocation) intact.
+    if (!res?.ok && /active stream/i.test(res?.error || '')) throw new Error(res.error);
     if (!res?.ok) return res || { ok: false, error: 'no response from background' };
 
     targetTabId = res.tabId;
@@ -262,18 +266,21 @@ async function armCaptureAttempt({ retries = 0 } = {}) {
     return { ok: true };
   } catch (e) {
     const message = String(e && e.message ? e.message : e);
-    // "Cannot capture a tab with an active stream" means another TabScribe
-    // document still holds this tab. That happens on the way back from the
-    // pop-out window: sidePanel.open() must fire inside the click to keep the
-    // user's gesture, so the panel can load before the window has finished
-    // letting go. The release is already in flight, so wait briefly and retry
-    // rather than reporting a failure that fixes itself.
-    if (retries > 0 && /active stream/i.test(message)) {
+    const captureBusy = /active stream/i.test(message);
+    // Chrome permits only one tab capture, including other extensions. During
+    // our own handoff the old view may still be releasing it, so callers on
+    // that path request a brief, bounded retry. Do not stop somebody else's
+    // capture or tell the user which view owns it: this error cannot identify it.
+    if (retries > 0 && captureBusy) {
       await new Promise((r) => setTimeout(r, 400));
       return armCaptureAttempt({ retries: retries - 1 });
     }
     await teardown();
-    return { ok: false, error: message };
+    if (captureBusy) console.warn('TabScribe tab capture:', message);
+    return { ok: false, captureBusy, error: captureBusy
+      ? "Error: This tab's audio is already being captured by another process. "
+        + 'Try closing the extension, reloading the page, and reopening the extension.'
+      : message };
   }
 }
 
@@ -358,10 +365,12 @@ function transcriptSelection() {
   return sel;
 }
 
-function selectionIntersects(sel, node) {
+function selectionDependsOn(sel, node) {
   for (let i = 0; i < sel.rangeCount; i += 1) {
     try {
-      if (sel.getRangeAt(i).intersectsNode(node)) return true;
+      const range = sel.getRangeAt(i);
+      // Earlier text can change row heights and move the selected passage.
+      if (range.intersectsNode(node) || range.comparePoint(node, 0) === -1) return true;
     } catch (e) { /* detached node */ }
   }
   return false;
@@ -374,6 +383,22 @@ const nodes = new Map();
 let lastStore = null;
 let heldUpdates = false;
 let following = true;
+let pointerSelecting = false;
+
+el.transcript.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0) return;
+  pointerSelecting = true;
+  el.transcript.classList.add('holding');
+});
+function endSelectionGesture() {
+  if (!pointerSelecting) return;
+  pointerSelecting = false;
+  if (heldUpdates && lastStore) render(lastStore);
+  refreshSelectionUi();
+}
+window.addEventListener('pointerup', endSelectionGesture);
+window.addEventListener('pointercancel', endSelectionGesture);
+window.addEventListener('blur', endSelectionGesture);
 
 function nearLatest() {
   return el.transcript.scrollHeight - el.transcript.scrollTop - el.transcript.clientHeight < 48;
@@ -592,6 +617,14 @@ async function restoreAutosave() {
 
 function render(store) {
   lastStore = store;
+  if (pointerSelecting) {
+    // Keep capture and recovery current while the user chooses the drag endpoint.
+    heldUpdates = true;
+    scheduleAutosave();
+    return;
+  }
+  const sel = transcriptSelection();
+  let deferred = 0;
   // Hidden keys are filtered here, and only here: the store still holds them, so
   // Copy, Download, and the word count are unaffected by clearing the screen.
   const all = store.liveSegments();
@@ -600,13 +633,17 @@ function render(store) {
   // store. Preserve existing nodes for every key that is still present.
   const keys = new Set(all.map(segment => segment.key));
   for (const [key, entry] of nodes) {
-    if (!keys.has(key)) { entry.row.remove(); nodes.delete(key); }
+    if (!keys.has(key)) {
+      if (sel && selectionDependsOn(sel, entry.row)) { deferred += 1; continue; }
+      entry.row.remove();
+      nodes.delete(key);
+    }
   }
   for (const key of screenHidden) if (!keys.has(key)) screenHidden.delete(key);
   const segs = screenHidden.size ? all.filter((s) => !screenHidden.has(s.key)) : all;
 
-  el.empty.style.display = all.length === 0 ? '' : 'none';
-  el.copy.disabled = store.isEmpty();
+  el.empty.style.display = all.length === 0 && nodes.size === 0 ? '' : 'none';
+  el.copy.disabled = store.isEmpty() && !sel;
   el.download.disabled = el.clear.disabled = store.isEmpty() && !mic?.hasText();
   el.clearScreen.disabled = segs.length === 0;
   hiddenNoticeRefresh(store);
@@ -614,8 +651,6 @@ function render(store) {
   scheduleAutosave();
 
   const showTs = el.timestamps.checked;
-  const sel = transcriptSelection();
-  let deferred = 0;
   let previousRow = null;
 
   for (const seg of segs) {
@@ -627,13 +662,16 @@ function render(store) {
       const before = previousRow ? previousRow.nextElementSibling : el.transcript.querySelector('.seg');
       entry = makeRow(seg.key, before);
       nodes.set(seg.key, entry);
+      // New speech appends after existing rows. Inserting before them only
+      // happens on explicit Show/Undo, which must reveal the requested history.
+      applyRow(entry, seg, showTs);
     }
     previousRow = entry.row;
     if (entry.text === seg.text && entry.isFinal === seg.isFinal && entry.showTs === showTs) {
       continue; // nothing changed: do not touch the DOM at all
     }
 
-    if (sel && selectionIntersects(sel, entry.row)) {
+    if (sel && selectionDependsOn(sel, entry.row)) {
       deferred += 1; // held until the selection clears
       continue;
     }
@@ -657,10 +695,10 @@ function refreshSelectionUi() {
   el.copy.title = selecting
     ? 'Copy the passage you selected'
     : 'Copy the whole transcript, or only the passage you select';
-  el.transcript.classList.toggle('holding', selecting);
+  el.transcript.classList.toggle('holding', selecting || pointerSelecting);
 
   // Selection gone: apply whatever was held back while it existed.
-  if (!selecting && heldUpdates && lastStore) render(lastStore);
+  if (!selecting && !pointerSelecting && heldUpdates && lastStore) render(lastStore);
 }
 
 document.addEventListener('selectionchange', refreshSelectionUi);
@@ -962,7 +1000,7 @@ async function retryModel() {
 
 function applyReadingPrefs(p) {
   el.theme.value = ['system', 'light', 'dark'].includes(p.theme) ? p.theme : 'system';
-  el.fontSize.value = String([13, 15, 17].includes(p.fontSize) ? p.fontSize : 13);
+  el.fontSize.value = String(prefs.FONT_SIZES.includes(p.fontSize) ? p.fontSize : prefs.DEFAULTS.fontSize);
   document.documentElement.dataset.theme = el.theme.value;
   document.documentElement.style.setProperty('--reading-size', `${el.fontSize.value}px`);
 }
@@ -1539,7 +1577,9 @@ async function start({ gesture = false, allowMic = false } = {}) {
           'then press Record.'
         );
       }
-      throw new Error(cap.error || 'Could not capture this tab\'s audio.');
+      throw Object.assign(new Error(cap.error || 'Could not capture this tab\'s audio.'), {
+        captureBusy: cap.captureBusy,
+      });
     }
 
     // 2. Confirm the recognition model. Capture is already open, so a first-run
@@ -1616,7 +1656,10 @@ async function start({ gesture = false, allowMic = false } = {}) {
     el.record.disabled = false;
     setRecording(false);
     setState('error');
-    setStatus(`Could not start transcription: ${failure} The transcript is kept. Press Record to retry.`, true);
+    // A capture conflict already explains the recovery. Do not bury it in a
+    // second generic failure and repeat the retry instruction.
+    setStatus(e?.captureBusy ? failure
+      : `Could not start transcription: ${failure} The transcript is kept. Press Record to retry.`, true);
     return { ok: false, error: failure };
   }
 }

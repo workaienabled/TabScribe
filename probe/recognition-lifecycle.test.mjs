@@ -23,6 +23,29 @@ function harness(t) {
   return { instances, Recognition, events, transcriber, track };
 }
 
+for (const supported of [true, false]) {
+  test(`tab punctuation survives restarts with native support=${supported}`, (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+    const h = harness(t);
+    if (supported) h.Recognition.prototype.unspokenPunctuation = false;
+    const starts = [];
+    h.Recognition.prototype.start = function () {
+      starts.push({ punctuation: this.unspokenPunctuation, local: this.processLocally });
+    };
+    h.transcriber.start(h.track, { processLocally: true });
+    const rec = h.instances[0];
+    rec.onstart();
+    rec.onresult({ resultIndex: 0, results: [Object.assign([
+      { transcript: 'Hello, everyone. Are we ready?' },
+    ], { isFinal: true })] });
+    rec.onend();
+    t.mock.timers.tick(5000);
+    assert.deepEqual(starts, Array(2).fill({ punctuation: supported ? true : undefined, local: true }));
+    assert.equal(h.transcriber.store.toText(), 'Hello, everyone. Are we ready?');
+    if (!supported) assert.equal('unspokenPunctuation' in h.instances[0], false);
+  });
+}
+
 for (const error of ['not-allowed', 'service-not-allowed', 'language-not-supported']) {
   test(`startup ${error} survives onend before onstart`, (t) => {
     const h = harness(t);

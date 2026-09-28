@@ -1,0 +1,25 @@
+# Changelog
+
+## 1.0.2
+
+- Restore the original line-by-line transcript layout and spacing between speech
+  segments, including embedded newlines when selecting and copying a passage.
+- Enable Chrome's native automatic punctuation for meeting and microphone speech
+  when supported (Chrome 151+), without changing the on-device privacy setting.
+  Older versions continue transcribing without this option.
+- Retain the Medium default, white text in dark mode, and selection-safe updates
+  from 1.0.1.
+
+## 1.0.1
+
+- Make Medium (15px) the default transcript size, with Very small (11px), Small
+  (13px), Large (17px), and Very large (19px) alternatives. Preserve existing
+  saved size choices.
+- Display speech as one continuous text block. Incoming and finalized speech use
+  the same color: white in dark mode and dark text in light mode.
+- Hold text corrections that would move a selected passage, and pause rendering
+  during pointer selection without pausing recognition or autosave.
+- Explain tab-audio capture conflicts with recovery steps and retry briefly during
+  a view handoff while the previous capture is being released.
+- Produce versioned Web Store, unpacked-extension, and source packages with
+  checksums. Keep prior release files rather than replacing them.

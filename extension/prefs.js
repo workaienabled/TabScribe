@@ -22,6 +22,8 @@ const KEY = 'prefs';
 export const LANGS = ['en-US', 'en-GB', 'es-ES', 'fr-FR', 'de-DE', 'it-IT',
                       'pt-BR', 'ja-JP', 'hi-IN'];
 
+export const FONT_SIZES = [11, 13, 15, 17, 19];
+
 export const DEFAULTS = {
   lang: 'en-US',
   localOnly: true,
@@ -37,7 +39,7 @@ export const DEFAULTS = {
   // way it was left rather than snapping shut every time.
   prefsOpen: false,
   theme: 'system',
-  fontSize: 13,
+  fontSize: 15,
   // Transcribe the microphone into the SAVED file only. On by default: a meeting
   // transcript missing the user's own half is the surprising outcome. Chrome
   // still asks for microphone access on first use, and every failure path leaves
@@ -49,7 +51,7 @@ export const DEFAULTS = {
 
 function validChoice(key, value) {
   if (key === 'theme') return ['system', 'light', 'dark'].includes(value);
-  if (key === 'fontSize') return [13, 15, 17].includes(value);
+  if (key === 'fontSize') return FONT_SIZES.includes(value);
   if (key === 'lang') return LANGS.includes(value);
   // Dimensions come back from storage that another version of this extension
   // may have written. A NaN, a negative, or a value larger than any real screen

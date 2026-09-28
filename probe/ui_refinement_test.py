@@ -30,8 +30,8 @@ def surface(ui):
           return {fg, bg, ratio: (Math.max(a,b)+.05)/(Math.min(a,b)+.05),
                   size: getComputedStyle(document.getElementById('transcript')).fontSize};
         })()""")
-        ui.check(f'{theme}: incoming text meets 4.5:1 contrast without larger type',
-                 contrast.get('ratio', 0) >= 4.5 and contrast.get('size') == '13px', contrast)
+        ui.check(f'{theme}: incoming text meets 4.5:1 contrast at Medium size',
+                 contrast.get('ratio', 0) >= 4.5 and contrast.get('size') == '15px', contrast)
 
         for width in (280, 320, 360, 420, 640):
             ui.size(width, 620)

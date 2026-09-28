@@ -281,6 +281,7 @@ export class MicTranscriber {
     rec.continuous = true;
     rec.interimResults = true;
     rec.processLocally = this.options.processLocally;
+    if ('unspokenPunctuation' in rec) rec.unspokenPunctuation = true;
     this.recognition = rec;
     this.lastError = null;
     const generation = this.generation;

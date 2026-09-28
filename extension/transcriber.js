@@ -392,6 +392,8 @@ export class Transcriber {
     rec.continuous = true;
     rec.interimResults = true;
     rec.processLocally = processLocally;
+    // Chrome 151+ can punctuate speech without a separate text-processing model.
+    if ('unspokenPunctuation' in rec) rec.unspokenPunctuation = true;
     this.recognition = rec;
     const attemptAt = Date.now();
     let started = false;

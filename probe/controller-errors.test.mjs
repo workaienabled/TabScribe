@@ -436,34 +436,42 @@ test('a survivor whose closed window\'s tab cannot be captured yet still takes o
 });
 
 // The window's capture may still be releasing when the survivor reacts, exactly
-// as on the return path: getUserMedia fails with "active stream" until the
-// other document lets go. One attempt would leave the survivor inert for good.
-test('a survivor retries capture while the closed window is still releasing the tab', async () => {
-  let attempts = 0;
-  const c = transferController({
-    saved: savedTranscript('Speech recorded in the window'),
-    respond: async message => {
-      if (message.type === 'CLAIM_HANDOFF') return { ok: true, handoffId: null };
-    },
-    getUserMedia: async () => {
-      attempts += 1;
-      if (attempts < 3) throw new Error('Cannot capture a tab with an active stream.');
-      return c.stream;
-    },
+// as on the return path: the worker can return a failure or getUserMedia can
+// reject until the other document lets go. Both boundaries must reach the retry.
+for (const boundary of ['worker reply', 'media exception']) {
+  test(`a survivor retries capture while the closed window releases the tab (${boundary})`, async () => {
+    let attempts = 0;
+    const c = transferController({
+      saved: savedTranscript('Speech recorded in the window'),
+      respond: async message => {
+        if (message.type === 'CLAIM_HANDOFF') return { ok: true, handoffId: null };
+        if (boundary === 'worker reply' && message.type === 'GET_STREAM_ID') {
+          attempts += 1;
+          if (attempts < 3) return { ok: false, error: 'Cannot capture a tab with an active stream.' };
+        }
+      },
+      getUserMedia: async () => {
+        if (boundary === 'media exception') {
+          attempts += 1;
+          if (attempts < 3) throw new Error('Cannot capture a tab with an active stream.');
+        }
+        return c.stream;
+      },
+    });
+    const reclaim = c.h.reclaimAfterSwitch();
+    // Each failed attempt arms its 400 ms retry timer only after its rejection
+    // lands: let the promise chain reach the timer before advancing the clock.
+    for (let i = 0; i < 12; i += 1) {
+      for (let j = 0; j < 8; j += 1) await new Promise(setImmediate);
+      await c.tick(400);
+    }
+    await reclaim;
+    assert.equal(attempts, 3);
+    assert.equal(c.h.handedOff, false);
+    assert.equal(c.h.armed, true);
+    assert.match(c.el.status.textContent, /Earlier transcript restored/);
   });
-  const reclaim = c.h.reclaimAfterSwitch();
-  // Each failed attempt arms its 400 ms retry timer only after its rejection
-  // lands: let the promise chain reach the timer before advancing the clock.
-  for (let i = 0; i < 12; i += 1) {
-    for (let j = 0; j < 8; j += 1) await new Promise(setImmediate);
-    await c.tick(400);
-  }
-  await reclaim;
-  assert.equal(attempts, 3);
-  assert.equal(c.h.handedOff, false);
-  assert.equal(c.h.armed, true);
-  assert.match(c.el.status.textContent, /Earlier transcript restored/);
-});
+}
 
 // A second trigger arriving while one reclaim is in flight (the worker's
 // window-closed broadcast racing the focus fallback) must not be lost: the
@@ -496,6 +504,60 @@ test('a reclaim requested during an in-flight reclaim runs once it finishes', as
   assert.equal(c.h.armed, true);
   assert.equal(c.h.transcriber.store.toText(), 'Speech recorded in the window');
 });
+
+for (const boundary of ['worker reply', 'media exception']) {
+  test(`active-stream conflict offers safe recovery through ${boundary}`, async () => {
+    const message = 'Cannot capture a tab with an active stream.';
+    const c = transferController({
+      respond: async request => {
+        if (boundary === 'worker reply' && request.type === 'GET_STREAM_ID') {
+          return { ok: false, error: message };
+        }
+      },
+      getUserMedia: async () => { throw new Error(message); },
+    });
+    const result = await c.h.armCapture();
+    assert.equal(result.ok, false);
+    assert.equal(result.error,
+      "Error: This tab's audio is already being captured by another process. "
+      + 'Try closing the extension, reloading the page, and reopening the extension.');
+    assert.equal(c.h.armed, false);
+    assert.equal(c.h.stream, null);
+    assert.equal(c.messages.filter(m => m.type === 'GET_STREAM_ID').length, 1,
+      'ordinary startup does not retry indefinitely or disrupt another capture');
+  });
+}
+
+test('persistent worker capture conflict exhausts only the requested retry budget', async () => {
+  const c = transferController({ respond: async message => {
+    if (message.type === 'GET_STREAM_ID') return { ok: false, error: 'Cannot capture a tab with active stream' };
+  } });
+  const capture = c.h.armCapture({ retries: 2 });
+  for (let i = 0; i < 4; i += 1) {
+    await new Promise(setImmediate);
+    await c.tick(400);
+  }
+  const result = await capture;
+  assert.equal(c.messages.filter(m => m.type === 'GET_STREAM_ID').length, 3);
+  assert.equal(result.ok, false);
+  assert.equal(result.captureBusy, true);
+  assert.match(result.error, /closing the extension, reloading the page, and reopening the extension/);
+  assert.equal(c.h.armingPromise, null);
+  assert.equal(c.h.armed, false);
+});
+
+for (const reply of [
+  { ok: false, error: 'Permission needed', needsInvocation: true },
+  { ok: false, error: 'Unexpected capture failure' },
+]) {
+  test(`unrelated capture failure preserves its detail and flags: ${reply.error}`, async () => {
+    const c = transferController({ respond: async message => {
+      if (message.type === 'GET_STREAM_ID') return reply;
+    } });
+    assert.deepEqual(await c.h.armCapture({ retries: 2 }), reply);
+    assert.equal(c.messages.filter(m => m.type === 'GET_STREAM_ID').length, 1);
+  });
+}
 
 test('an announced handoff that never arrives leaves startup read-only with saved text', async () => {
   const c = startupController({ saved: savedTranscript(), respond: async message => {

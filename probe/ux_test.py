@@ -221,7 +221,7 @@ def shell(ui):
       controls: ['copyBtn','downloadBtn','clearBtn'].map(id => document.getElementById(id).disabled),
     }))()""")
     ui.check('recognition status is announced accessibly', info['liveStatus'] == 'status', info)
-    ui.check('transcript uses compact 13px type by default', info['readable'] == 13, info)
+    ui.check('transcript uses Medium 15px type by default', info['readable'] == 15, info)
     ui.check('transcript dominates a typical side panel', info['chrome'] >= 0.62, info)
     ui.check('no decorative brand mark', not info['brand'])
     ui.check('on-device mode shows no cloud warning', info.get('modeHidden') is True, info)
@@ -258,7 +258,20 @@ def reading(ui):
     if not exists:
         return
     defaults = ui.js("({theme: document.getElementById('themeSel').value, size: document.getElementById('fontSizeSel').value})")
-    ui.check('system theme and 13px are defaults', defaults == {'theme':'system', 'size':'13'}, defaults)
+    ui.check('system theme and Medium 15px are defaults', defaults == {'theme':'system', 'size':'15'}, defaults)
+    choices = ui.js("[...document.getElementById('fontSizeSel').options].map(o => [o.value, o.textContent])")
+    ui.check('five named sizes surround Medium', choices == [
+        ['11', 'Very small'], ['13', 'Small'], ['15', 'Medium'],
+        ['17', 'Large'], ['19', 'Very large']], choices)
+    for size in (11, 13, 15, 17, 19):
+        ui.js(f"document.getElementById('fontSizeSel').value='{size}'; document.getElementById('fontSizeSel').dispatchEvent(new Event('change'))")
+        stored = None
+        for _ in range(40):
+            stored = ui.js("chrome.storage.local.get('prefs').then(v => v.prefs?.fontSize)")
+            if stored == size:
+                break
+            time.sleep(.05)
+        ui.check(f'{size}px applies and persists', stored == size and ui.js("getComputedStyle(document.getElementById('transcript')).fontSize") == f'{size}px')
     ui.js("""(() => {
       const t = document.getElementById('themeSel'); t.value = 'dark'; t.dispatchEvent(new Event('change'));
       const s = document.getElementById('fontSizeSel'); s.value = '17'; s.dispatchEvent(new Event('change'));
@@ -279,7 +292,7 @@ def reading(ui):
     ui.js("chrome.storage.local.set({prefs:{theme:'invalid', fontSize:9000, lang:'xx-XX', windowWidth:-5}})")
     ui.chrome.send('Page.reload', session_id=ui.sid)
     ui.chrome.wait_for_js(ui.sid, "document.getElementById('status').textContent.length > 0")
-    ui.check('invalid stored choices fall back safely', ui.js("document.getElementById('themeSel').value === 'system' && getComputedStyle(document.getElementById('transcript')).fontSize === '13px'"))
+    ui.check('invalid stored choices fall back safely', ui.js("document.getElementById('themeSel').value === 'system' && getComputedStyle(document.getElementById('transcript')).fontSize === '15px'"))
     # Assert the validator itself, not only the rendered control: a select simply
     # ignores an unknown value, so the control alone would look correct even with
     # validation deleted entirely.
@@ -289,7 +302,7 @@ def reading(ui):
       return {lang: got.lang, theme: got.theme, size: got.fontSize, width: got.windowWidth};
     })()""", )
     ui.check('the validator rejects every invalid stored value, not just the visible ones',
-             rejected == {'lang': 'en-US', 'theme': 'system', 'size': 13, 'width': 460}, rejected)
+             rejected == {'lang': 'en-US', 'theme': 'system', 'size': 15, 'width': 460}, rejected)
 
 
 def navigation(ui):

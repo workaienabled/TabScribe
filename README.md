@@ -97,8 +97,19 @@ accessible name; none carries its meaning in colour alone.
 
 Preferences include spoken language, on-device mode, timestamps, auto-scroll,
 select-to-copy, copy toast, System/Light/Dark appearance, and transcript text
-size (13px default, matching the original compact panel; 15 and 17 optional).
-They and the pop-out size are stored on this device, not synced to other
+size: Very small (11px), Small (13px), Medium (15px, the default), Large (17px),
+and Very large (19px). Existing saved text-size choices are preserved on update.
+Speech retains its punctuation and line breaks, with white text in dark mode and
+dark text in light mode. Each recognition segment keeps its own line and spacing;
+incoming speech has the same color as finalized text. Corrections
+that would move a selected passage wait until the selection clears. Rendering
+also pauses during a pointer drag, while recognition and autosave continue.
+On Chrome 151 or later, native automatic punctuation is enabled for both meeting
+and microphone speech. Punctuation follows the speech engine's interpretation of
+the selected language; it is not guaranteed to be perfect. It uses the same
+on-device setting as recognition, without a separate AI service. Older Chrome
+versions still transcribe, but do not gain automatic punctuation from this update.
+Preferences and the pop-out size are stored on this device, not synced to other
 machines. Language and recognition mode apply to the next Start. A Cloud badge
 appears only when recognition is not on-device.
 
@@ -224,9 +235,31 @@ not as a prediction of what a live Zoom or Meet call will produce.
 Closing that gap needs real multi-speaker audio with a known reference script;
 `probe/wer.py` will score anything you point it at.
 
-After committing verified source, `python3 make-package.py` builds the
-separately named extension/source ZIPs under `artifacts/uiux/`, byte-checks every
-entry, and records SHA-256 hashes. It leaves the earlier download ZIPs intact.
+## Versioned releases and Web Store updates
+
+1. Increase `version` in `extension/manifest.json` above the version currently
+   published in the Chrome Web Store, and record the changes in `CHANGELOG.md`.
+2. Run the regression suite and `python3 probe/package_test.py`.
+3. Run `python3 make-package.py` from verified, committed source. It creates
+   `artifacts/releases/<version>/` containing:
+   - `tabscribe-webstore-<version>.zip`: upload this file to the **existing** Web
+     Store listing. `manifest.json` and the runtime files are at the archive root.
+   - `tabscribe-extension-<version>.zip`: a wrapped folder for Load unpacked.
+   - `tabscribe-source-<version>.zip`: the source and tests for that release.
+   - `package-report.json`: version, Git state, file counts, and SHA-256 hashes.
+4. Upload the Web Store ZIP as a new package, submit it for review, and publish
+   when approved. The Web Store handles updates for Store-installed copies;
+   unpacked copies still require manual replacement and reload. No custom update
+   server or additional extension permissions are needed.
+
+Builds compare every archive entry against the source snapshot. Identical input
+produces identical ZIP bytes. A release cannot be overwritten with different
+content; use a new version instead. Earlier packages remain intact.
+
+For a reviewed working-tree build without a commit, pass `--allow-dirty`. The
+report records that it contains uncommitted changes. Only tracked files are
+included by default; add `--include path/to/new-file` for each new source file
+that has not been staged. Unrelated untracked files are not swept into a release.
 
 See [`probe/README.md`](probe/README.md) for the older probes and invocation
 constraints, and [`docs/uiux.md`](docs/uiux.md) for this branch's changes.

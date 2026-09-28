@@ -38,6 +38,31 @@ function browser(t) {
   return { AudioContext, Recognition, contexts, instances };
 }
 
+for (const supported of [true, false]) {
+  test(`microphone punctuation survives restarts with native support=${supported}`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+    const h = browser(t), mic = new MicTranscriber();
+    t.after(() => mic.stop({ flushMs: 0 }));
+    if (supported) h.Recognition.prototype.unspokenPunctuation = false;
+    const starts = [];
+    h.Recognition.prototype.start = function () {
+      starts.push({ punctuation: this.unspokenPunctuation, local: this.processLocally });
+    };
+    assert.equal((await mic.start(mediaStream(), { processLocally: true })).ok, true);
+    const rec = h.instances[0];
+    rec.onstart();
+    rec.onresult({ resultIndex: 0, results: [Object.assign([
+      { transcript: 'Hello, everyone. Are we ready?' },
+    ], { isFinal: true })] });
+    rec.onend();
+    t.mock.timers.tick(5000);
+    await settle();
+    assert.deepEqual(starts, Array(2).fill({ punctuation: supported ? true : undefined, local: true }));
+    assert.equal(mic.store.toText(), 'Hello, everyone. Are we ready?');
+    if (!supported) assert.equal('unspokenPunctuation' in h.instances[0], false);
+  });
+}
+
 test('a partially constructed audio graph closes its AudioContext', (t) => {
   const h = browser(t); h.AudioContext.fail = true;
   assert.throws(() => buildAudioGraph(mediaStream()), /graph failed/);

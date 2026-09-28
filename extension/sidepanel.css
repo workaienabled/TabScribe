@@ -4,8 +4,8 @@
   --bg: #ffffff; --surface: #f8f9fa; --raised: #eef1f6;
   --fg: #1f1f1f; --muted: #5f6368; --border: #dadce0;
   --accent: #1a73e8; --accent-fg: #ffffff; --soft-accent: #e8f0fe;
-  --danger: #c5221f; --ok: #188038; --interim: #687078;
-  --reading-size: 13px;
+  --danger: #c5221f; --ok: #188038; --transcript-fg: #1f1f1f;
+  --reading-size: 15px;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -13,7 +13,7 @@
     --bg: #202124; --surface: #292a2d; --raised: #3c4043;
     --fg: #e8eaed; --muted: #9aa0a6; --border: #3c4043;
     --accent: #8ab4f8; --accent-fg: #202124; --soft-accent: #394457;
-    --danger: #f28b82; --ok: #81c995; --interim: #9aa0a6;
+    --danger: #f28b82; --ok: #81c995; --transcript-fg: #ffffff;
   }
 }
 :root[data-theme="dark"] {
@@ -21,7 +21,7 @@
   --bg: #202124; --surface: #292a2d; --raised: #3c4043;
   --fg: #e8eaed; --muted: #9aa0a6; --border: #3c4043;
   --accent: #8ab4f8; --accent-fg: #202124; --soft-accent: #394457;
-  --danger: #f28b82; --ok: #81c995; --interim: #9aa0a6;
+  --danger: #f28b82; --ok: #81c995; --transcript-fg: #ffffff;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -181,11 +181,10 @@ select { min-height: 28px; padding: 4px 6px; border: 1px solid var(--border); bo
 .model-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .model-actions button { font-size: 11.5px; padding: 3px 9px; }
 
-.transcript { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 12px 12px; scroll-behavior: auto; font-size: var(--reading-size); line-height: 1.45; user-select: text; overflow-wrap: anywhere; white-space: normal; }
+.transcript { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; padding: 4px 12px 12px; scroll-behavior: auto; color: var(--transcript-fg); font-size: var(--reading-size); line-height: 1.45; user-select: text; overflow-wrap: anywhere; white-space: normal; }
 .transcript:focus-visible { outline-offset: -3px; }
 .seg { margin: 0 0 7px; white-space: pre-wrap; }
 .seg .ts { display: inline-block; color: var(--muted); font: 11px/1.45 ui-monospace, monospace; margin-right: 6px; font-variant-numeric: tabular-nums; }
-.seg.interim { color: var(--interim); font-style: normal; }
 .transcript ::selection { background: var(--accent); color: var(--accent-fg); }
 .transcript.holding { box-shadow: inset 2px 0 var(--accent); }
 .empty { color: var(--muted); font-size: 12px; padding: 14px 2px; white-space: normal; max-width: 42ch; }

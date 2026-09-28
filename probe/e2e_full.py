@@ -16,6 +16,7 @@ import hashlib
 import http.server
 import json
 import os
+import re
 import shutil
 import socketserver
 import subprocess
@@ -419,6 +420,12 @@ def main():
                 break
             time.sleep(0.5)
 
+        # aria-pressed clears as soon as Stop begins, before its flush completes.
+        # Wait for both the completed stop and final recognition results before
+        # comparing the display with a later clipboard snapshot.
+        chrome.wait_for_js(panel_sid,
+            "!document.getElementById('recordBtn').disabled && "
+            "!document.querySelector('#transcript .interim')", timeout=20)
         transcript = chrome.evaluate(
             panel_sid,
             "Array.from(document.querySelectorAll('#transcript .seg')).map(e => e.innerText.trim()).join(' ')",
@@ -429,6 +436,15 @@ def main():
 
         print("\n=== CHECKS ===", flush=True)
         checks.add("transcript is non-empty", bool(transcript.strip()))
+
+        # Word-error scoring discards punctuation, so it cannot prove this feature.
+        # Older Chrome still supports transcription without the native option.
+        punctuation_supported = chrome.evaluate(panel_sid,
+            "'unspokenPunctuation' in new (self.SpeechRecognition || self.webkitSpeechRecognition)()")
+        if punctuation_supported:
+            sentence_ends = re.findall(r'[.!?](?=\s|$)', transcript)
+            checks.add('native speech recognition punctuates multiple sentences',
+                       len(sentence_ends) >= 3, f'sentence endings: {len(sentence_ends)}')
 
         low = transcript.lower()
         missing = [w for w in TAIL_WORDS if w not in low]
@@ -455,6 +471,7 @@ def main():
                    clip.strip() and clip.strip() != CLIPBOARD_SENTINEL, f"{len(clip)} chars")
         print("\n=== CLIPBOARD ===", flush=True)
         print(clip.strip(), flush=True)
+        checks.add('clipboard preserves the exact recognized punctuation', clip.strip() == transcript.strip())
 
         clip_scored = report(REFERENCE, clip)
         checks.add("clipboard text matches the spoken audio", clip_scored["wer"] <= WER_THRESHOLD,
@@ -487,6 +504,9 @@ def main():
             chrome.wait_for_js(panel_sid,
                                "document.getElementById('recordBtn').getAttribute('aria-pressed') === 'false'",
                                timeout=30)
+            chrome.wait_for_js(panel_sid,
+                "!document.getElementById('recordBtn').disabled && "
+                "!document.querySelector('#transcript .interim')", timeout=20)
             resumed = chrome.evaluate(panel_sid, "Array.from(document.querySelectorAll('#transcript .seg')).map(e => e.innerText.trim()).join(' ')") or ''
             checks.add('Stop/Start retains the first transcript verbatim', resumed.startswith(transcript), resumed)
             doubled = report(REFERENCE + ' ' + REFERENCE, resumed)

@@ -32,6 +32,16 @@ function deferred() {
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
+test('Medium is the default text size and all five sizes round-trip', async (t) => {
+  const { prefs, stored } = await fixture(t);
+  assert.equal((await prefs.load()).fontSize, 15);
+  for (const fontSize of [11, 13, 15, 17, 19]) {
+    await prefs.set({ fontSize });
+    assert.equal(stored().fontSize, fontSize);
+    assert.equal((await prefs.load()).fontSize, fontSize);
+  }
+});
+
 test('writes settle in request order without delaying in-memory preference changes', async (t) => {
   const firstWrite = deferred();
   t.after(() => firstWrite.resolve());

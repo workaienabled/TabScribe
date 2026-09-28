@@ -15,9 +15,18 @@
 
 ## Design decisions derived from that goal
 
-- Keep the live transcript dominant and compact. Default type is 13px, matching
-  the original panel. Visible controls must support capture, selection/copy, or
+- Keep the live transcript dominant, with Medium (15px) text by default and a
+  compact 13px control panel. Visible controls must support capture, selection/copy, or
   full-transcript download—not a general document-reading app.
+- Use the same color for incoming and finalized speech: white transcript text in
+  dark mode and dark text in light mode. Preserve punctuation, embedded newlines,
+  and the original line-by-line layout with spacing between recognition results.
+  A consistent text color does not mean flattening the transcript into one paragraph.
+  Hold corrections that would move a selected passage, including while a pointer
+  drag is starting.
+- Enable native automatic punctuation when the browser supports it. Keep the
+  recognition privacy setting unchanged, and do not add guessed punctuation or
+  a separate cloud-processing step. Older browsers must still transcribe.
 - Do not include Find, transcript search, a transcript library, or document-management
   controls. Their absence is intentional, not a missing roadmap feature.
 - Do not add an embedded AI client, provider picker, API-key setup, automatic upload,
