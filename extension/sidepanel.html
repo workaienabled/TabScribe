@@ -157,7 +157,7 @@
       <strong id="captureTabTitle" class="capture-title">Identifying the tab…</strong>
       <span id="captureTabSite" class="capture-site" hidden></span>
       <p id="captureAudio" class="capture-audio" data-state="disconnected" role="status" aria-live="polite">Tab audio not connected</p>
-      <p class="capture-help"><strong>Speech playing, but no transcript?</strong>
+      <p id="captureHelp" class="capture-help" hidden><strong>Speech playing, but no transcript?</strong>
         Try closing TabScribe, reloading the tab, and then opening TabScribe again.</p>
       <p class="capture-tip">Once text appears, select a passage to copy it. Download saves the full transcript and clears it, with Undo.</p>
     </section>
@@ -190,7 +190,8 @@
       <button id="confirmCancelBtn" class="confirm-cancel">Cancel</button>
     </span>
   </div>
-  <div id="undoBar" class="undo-bar" hidden><span id="undoLabel" role="status">Transcript deleted</span><button id="undoClearBtn">Undo</button><button id="undoDismiss" aria-label="Discard recovery copy" title="Discard recovery copy">×</button></div>
+  <!-- No live role: #actionLog announces every clear, so the label is read once. -->
+  <div id="undoBar" class="undo-bar" hidden><span id="undoLabel">Transcript deleted</span><button id="undoClearBtn">Undo</button><button id="undoDismiss" aria-label="Discard recovery copy" title="Discard recovery copy">×</button></div>
   </div>
   <script type="module" src="sidepanel.js"></script>
 </body>

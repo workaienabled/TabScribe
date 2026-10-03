@@ -136,6 +136,9 @@ def model_failures(ui):
     reload(ui)
     ui.js("fault.holdInstall = true; fault.availability = 'downloadable'; document.getElementById('recordBtn').click()")
     ui.chrome.wait_for_js(ui.sid, "typeof finishInstall === 'function'")
+    preparing = ui.js("document.getElementById('emptyHint').innerText")
+    ui.check('while the model is still preparing, the empty state does not suggest reloading',
+             'Source tab' in preparing and 'reloading the tab' not in preparing, preparing)
     ui.js("document.getElementById('recordBtn').click()")
     ui.chrome.wait_for_js(ui.sid, "!document.getElementById('recordBtn').disabled", timeout=6)
     ui.js("fault.availability = 'available'; finishInstall(true)")

@@ -58,6 +58,7 @@ const el = {
   transcript: document.getElementById('transcript'),
   jumpLatest: document.getElementById('jumpLatestBtn'),
   empty: document.getElementById('emptyHint'),
+  captureHelp: document.getElementById('captureHelp'),
   status: document.getElementById('status'),
   issues: document.getElementById('issues'),
   dot: document.getElementById('dot'),
@@ -329,6 +330,10 @@ function setState(state) {
   // The dot rides in the control row now, and only appears when it says
   // something: an always-grey dot next to an idle Record button is noise.
   el.dot.hidden = (state === 'idle');
+  // The reload workaround is for recognition that is listening yet produces no
+  // text. Before Record, and while a model is still preparing, missing text is
+  // expected, so the advice would send people to reload for nothing.
+  el.captureHelp.hidden = state !== 'listening';
   updateModeSummary();
   refreshRecordTitle();
 }
@@ -421,6 +426,10 @@ el.transcript.addEventListener('scroll', () => {
 el.jumpLatest.addEventListener('click', () => {
   // An explicit jump may release a selection; incoming text never does.
   if (transcriptSelection()) window.getSelection().removeAllRanges();
+  // Apply the held corrections before measuring the end. Left to the later
+  // selectionchange, they would lengthen the text after the jump and, with
+  // Auto-scroll off, leave the view short of the live end.
+  if (heldUpdates && lastStore) render(lastStore);
   following = true;
   el.transcript.scrollTop = el.transcript.scrollHeight;
   refreshJumpButton();
@@ -854,8 +863,8 @@ function stopModelTimer() {
   modelTimer = null;
 }
 
-function onModelProgress(info) {
-  const lang = langName(el.lang.value);
+function onModelProgress(info, code = el.lang.value) {
+  const lang = langName(code);
   switch (info.phase) {
     case 'checking':
       showModelPanel({
@@ -963,14 +972,14 @@ async function downloadModelNow() {
       signal: attempt.signal,
       // No onStatus: the status line belongs to capture and recognition, and
       // nothing is being captured. The panel is this download's own channel.
-      onProgress: (info) => { if (current()) onModelProgress(info); },
+      onProgress: (info) => { if (current()) onModelProgress(info, lang); },
     });
   } catch (e) {
     // An abort means Record (or a view switch) took over model preparation and
     // owns the panel now. Reporting it would overwrite their state with a
     // failure the user cannot act on.
     if (current()) {
-      onModelProgress({ phase: 'failed', error: String(e?.message || e) });
+      onModelProgress({ phase: 'failed', error: String(e?.message || e) }, lang);
     }
   } finally {
     if (current()) modelDownload = null;
@@ -1082,6 +1091,14 @@ function fatalRecognitionMessage(code, message = '') {
   return `${explanation} (${code || 'unknown'}${message ? `: ${message}` : ''})`;
 }
 
+/** Name the running language only when it is not English; most users run English. */
+function listeningStatus() {
+  const lang = transcriber?.options?.lang || '';
+  return lang.startsWith('en-')
+    ? 'Listening. Select any text to copy part of it.'
+    : `Listening in ${langName(lang)}. Select any text to copy part of it.`;
+}
+
 /** A Transcriber that holds text without a recognition session running. */
 function ensureTranscriber() {
   if (transcriber) return transcriber;
@@ -1092,7 +1109,7 @@ function ensureTranscriber() {
       // resolves. Transcriber.stopping resets only when a new attempt starts.
       if (s === 'stopped' && (stopInProgress || transcriber?.stopping)) return;
       setState(s === 'listening' ? 'listening' : s);
-      if (s === 'listening') setStatus('Listening. Select any text to copy part of it.');
+      if (s === 'listening') setStatus(listeningStatus());
       else if (s === 'restarting') setStatus('Reconnecting recognizer…');
       else if (s === 'stopped') {
         setRecording(false);
@@ -1581,7 +1598,7 @@ async function start({ gesture = false, allowMic = false } = {}) {
         allowCloudFallback: false,
         signal: attempt.signal,
         onStatus: (text) => { if (current()) setStatus(text); },
-        onProgress: (info) => { if (current()) onModelProgress(info); },
+        onProgress: (info) => { if (current()) onModelProgress(info, lang); },
       });
       if (!current()) return { ok: false, cancelled: true };
       if (!model.ok) {
@@ -2011,7 +2028,9 @@ async function onMicGrantReported(changes, area) {
   const state = await refreshMicPermission();
   if (state !== 'granted' || !el.includeMic.checked || !transcriber?.active
       || el.record.getAttribute('aria-pressed') !== 'true' || mic?.running) return;
-  attachMic(requestMicStream(), el.lang.value, el.localOnly.checked);
+  // The meeting's settings, not the controls: those apply at the next recording.
+  const { lang, processLocally } = transcriber.options;
+  attachMic(requestMicStream(), lang, processLocally);
 }
 chrome.storage.onChanged.addListener(onMicGrantReported);
 
@@ -2155,8 +2174,12 @@ function download() {
     microphoneWarning = `This download contains meeting audio only. ${e?.message || e}. Keep this view open to recover the microphone text.`;
   }
   if (!text) { confirmAction('Nothing to download', 'Nothing to download yet.', el.download); return false; }
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  const name = `transcript-${stamp}.txt`;
+  // Local time: this is the name people look for in Downloads, and a UTC stamp
+  // can carry the wrong hour or even the wrong date.
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const name = `transcript-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+    + `-${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}.txt`;
   let url = null;
   try {
     // Losing the whole meeting to a silent failure is the worst outcome this UI
@@ -2194,12 +2217,14 @@ function download() {
   // which is why the acknowledgement says to check the file before closing the
   // view rather than claiming the meeting is safely on disk.
   performClear({
-    toast: 'Downloaded',
+    toast: 'Download requested',
     status: `Download requested: ${name}${withMic ? ', including your microphone' : ''}. `
       + 'The transcript was cleared; Undo is available until this view closes, '
       + 'so check Chrome’s downloads before closing it.',
     control: el.download,
-    undoLabel: 'Downloaded and cleared',
+    // Stays on screen after the toast fades, naming the file to look for.
+    undoLabel: `Download requested: ${name}. Transcript cleared. `
+      + 'Check Chrome’s downloads before closing this view.',
   });
   return true;
 }
@@ -2404,7 +2429,9 @@ el.includeMic.addEventListener('change', () => {
     // stream only when the grant already exists; otherwise show the button that
     // opens the page which CAN prompt.
     if (micGranted && transcriber?.active && !mic?.running) {
-      attachMic(requestMicStream(), el.lang.value, el.localOnly.checked);
+      // The meeting's settings, not the controls: those apply at the next recording.
+      const { lang, processLocally } = transcriber.options;
+      attachMic(requestMicStream(), lang, processLocally);
     }
     refreshMicPermission();
   } else if (mic) {
@@ -2456,14 +2483,14 @@ async function previewModelState() {
   const lang = el.lang.value;
   let availability;
   try { availability = await Transcriber.availability(lang, true); } catch (e) {
-    if (version === modelPreviewVersion) onModelProgress({ phase: 'failed', error: `Could not check the speech model: ${e?.message || e}` });
+    if (version === modelPreviewVersion) onModelProgress({ phase: 'failed', error: `Could not check the speech model: ${e?.message || e}` }, lang);
     return;
   }
   if (version !== modelPreviewVersion || el.record.getAttribute('aria-pressed') === 'true') return;
   if (availability === 'available') { hideModelPanel(); return; }
 
   if (availability === 'downloading') {
-    onModelProgress({ phase: 'downloading', availability });
+    onModelProgress({ phase: 'downloading', availability }, lang);
     return;
   }
   if (availability === 'downloadable') {
@@ -2481,7 +2508,7 @@ async function previewModelState() {
     return;
   }
   onModelProgress({ phase: availability === 'unsupported' ? 'unsupported' : 'unavailable',
-                    availability });
+                    availability }, lang);
 }
 
 // Arm capture immediately: the panel opened because the user just clicked the

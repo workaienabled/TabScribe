@@ -33,8 +33,9 @@ accessible name; none carries its meaning in colour alone.
 - **Source tab:** while the transcript is empty, a bordered box identifies the
   captured tab and its site. It distinguishes connected capture, detected audio,
   silence, and paused or disconnected audio. Detected audio is not proof of speech.
-  If speech is playing but no transcript appears, try closing TabScribe, reloading
-  the tab, and then opening TabScribe again. The box disappears once text arrives.
+  Once recognition is listening, it adds a workaround for speech that plays without
+  producing text: try closing TabScribe, reloading the tab, and then opening
+  TabScribe again. The box disappears once text arrives.
 - **Record:** one toggle. Press to start, press again to stop. Stopping keeps the
   text for copying or saving, and starting again appends a new session instead of
   overwriting the previous one.
@@ -63,10 +64,11 @@ accessible name; none carries its meaning in colour alone.
   TabScribe does not send transcripts to an AI provider.
 - **Download:** always downloads the entire transcript as a plain-text `.txt` file,
   even with text selected, with timestamps if enabled. Downloading also clears the
-  transcript, so one press ends a meeting: the file is written and the panel is
-  ready for the next one. **Undo** appears afterwards and restores the text until
-  the view is closed — TabScribe cannot verify the file reached disk, so check
-  Chrome’s downloads before closing.
+  transcript, so one press ends a meeting: the file is requested and the panel is
+  ready for the next one. The file is named by local date and time, for example
+  `transcript-2026-10-03-14-05-09.txt`. **Undo** appears afterwards with that
+  requested name and restores the text until the view is closed — TabScribe
+  cannot verify the file reached disk, so check Chrome’s downloads before closing.
 - **Your transcript survives closing either view.** It is saved continuously and
   restored the next time you open TabScribe, so closing the side panel, closing
   the pop-out window, or closing the browser does not lose the meeting. It is
@@ -114,7 +116,9 @@ the selected language; it is not guaranteed to be perfect. It uses the same
 on-device setting as recognition, without a separate AI service. Older Chrome
 versions still transcribe, but do not gain automatic punctuation from this update.
 Preferences and the pop-out size are stored on this device, not synced to other
-machines. Language and recognition mode apply to the next Start. A Cloud badge
+machines. Language and recognition mode apply to the next Start; a microphone
+added during a recording uses that recording's settings. While listening, the
+status names the language only when it is not English. A Cloud badge
 appears only when recognition is not on-device.
 
 ## Privacy and first-run download

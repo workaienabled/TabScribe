@@ -210,6 +210,38 @@ for (const includeMic of [true, false]) {
   });
 }
 
+// The filename is what the user looks for in Downloads, so it uses the local
+// clock: a UTC stamp can carry the wrong hour or even the wrong date. The Undo
+// bar keeps the requested name on screen after the toast fades, and every
+// surface says requested, because an anchor click cannot prove the file saved.
+test('the requested file is named in local time and the receipt names it without claiming it saved', () => {
+  const instant = Date.UTC(2026, 9, 3, 23, 30, 5);
+  class FixedDate extends Date {
+    constructor(...args) { super(...(args.length ? args : [instant])); }
+    static now() { return instant; }
+  }
+  const previous = process.env.TZ;
+  try {
+    for (const [zone, expected] of [
+      ['Pacific/Kiritimati', 'transcript-2026-10-04-13-30-05.txt'],
+      ['America/Los_Angeles', 'transcript-2026-10-03-16-30-05.txt'],
+    ]) {
+      process.env.TZ = zone;
+      const c = downloadController({ meeting: 'Meeting kept', extra: { Date: FixedDate } });
+      assert.equal(c.h.download(), true);
+      assert.equal(c.requests[0].name, expected, zone);
+      const receipt = c.el.undoLabel.textContent;
+      assert.ok(receipt.startsWith(`Download requested: ${expected}. `), receipt);
+      assert.match(receipt, /Transcript cleared\. Check Chrome’s downloads before closing this view\./);
+      assert.doesNotMatch(receipt, /Downloaded|saved/i);
+      assert.equal(c.actions.at(-1)[0], 'Download requested');
+      assert.ok(c.actions.at(-1)[1].includes(expected));
+    }
+  } finally {
+    if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous;
+  }
+});
+
 test('a download that never started leaves the transcript alone', () => {
   const c = downloadController({ meeting: 'Meeting kept', microphone: 'Microphone kept',
     extra: { URL: { createObjectURL() { throw new Error('allocation failed'); },

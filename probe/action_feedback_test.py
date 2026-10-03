@@ -142,6 +142,8 @@ def acknowledgement(ui):
     })()""")
     ui.check('the toast cannot duplicate the explicit-action live region',
              'toast' not in channels['live'] and 'actionLog' in channels['live'], channels)
+    ui.check('the Undo receipt is not a second live region beside the action log',
+             'undoLabel' not in channels['live'], channels)
 
 
 def fallback_focus(ui):

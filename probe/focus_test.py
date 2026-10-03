@@ -4,6 +4,7 @@ The transcript is an explicit UI fixture, not speech-recognition evidence. Audio
 is exercised separately by e2e_full.py. Downloads are read from a fresh directory;
 clipboard writes must replace a sentinel.
 """
+import re
 import tempfile
 import time
 from pathlib import Path
@@ -94,6 +95,26 @@ def focus(ui):
             ui.check(f'Download saves the whole transcript with timestamps={timestamps}',
                      bool(text) and text==expected and 'Segment 3.' in text,
                      {'files':len(saved),'characters':len(text)})
+            name = next(iter(saved)).name if len(saved)==1 else ''
+            ui.check(f'the file is named by local date and time (timestamps={timestamps})',
+                     re.fullmatch(r'transcript-\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}\.txt', name) is not None, name)
+            receipt = ui.js("document.getElementById('undoLabel').textContent")
+            ui.check(f'the Undo bar names the requested file and says it was cleared, not saved (timestamps={timestamps})',
+                     receipt.startswith(f'Download requested: {name}. ') and 'cleared' in receipt
+                     and 'Downloaded' not in receipt, receipt)
+            if not timestamps:
+                for width in (280, 320, 360, 640):
+                    ui.size(width, 620)
+                    fit = ui.js("""(() => {
+                      const label = document.getElementById('undoLabel');
+                      const buttons = ['undoClearBtn','undoDismiss'].map(id => document.getElementById(id).getBoundingClientRect());
+                      return {inside: buttons.every(r => r.width > 0 && r.left >= 0 && r.right <= innerWidth),
+                        overflow: document.documentElement.scrollWidth > innerWidth,
+                        clipped: label.scrollWidth > label.clientWidth + 1};
+                    })()""")
+                    ui.check(f'the Undo receipt wraps with Undo and dismiss visible at {width}px',
+                             fit['inside'] and not fit['overflow'] and not fit['clipped'], fit)
+                ui.size(360)
             # Each download clears the transcript it saved. Take it back so the
             # next pass writes the same text in the other timestamp format.
             ui.undo_clear()

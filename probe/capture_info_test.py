@@ -66,9 +66,9 @@ def run(ui):
              first['title'] == 'Planning meeting' and first['site'] == 'meet.example.test', first)
     ui.check('source details do not expose URL paths, queries, or tokens',
              'private=token' not in first['text'] and '/room' not in first['text'], first)
-    ui.check('the empty state includes the close, reload, reopen workaround',
-             'closing TabScribe' in first['text'] and 'reloading the tab' in first['text']
-             and 'opening TabScribe' in first['text'], first)
+    # Missing text is expected before Record, so reload advice would mislead.
+    ui.check('before Record, the empty state does not suggest reloading the tab',
+             'reloading the tab' not in first['text'] and 'closing TabScribe' not in first['text'], first)
     if not first['audio']:
         ui.check('tab-audio status exists independently of recognition status', False, first)
         return
@@ -100,7 +100,11 @@ def run(ui):
 
     ui.js("document.getElementById('includeMic').checked=false; document.getElementById('recordBtn').click()")
     ui.chrome.wait_for_js(ui.sid, "document.getElementById('dot').dataset.state === 'listening'")
-    ui.check('the box stays visible while listening without a transcript', info(ui)['visible'], info(ui))
+    listening = info(ui)
+    ui.check('the box stays visible while listening without a transcript', listening['visible'], listening)
+    ui.check('while listening without a transcript, the close, reload, reopen workaround appears',
+             'closing TabScribe' in listening['text'] and 'reloading the tab' in listening['text']
+             and 'opening TabScribe' in listening['text'], listening)
     ui.js("recognizers.at(-1).onresult({resultIndex:0, results:[{0:{transcript:'First words from the meeting.'}, length:1, isFinal:true}]})")
     ui.check('the source box disappears when the first transcript arrives',
              not info(ui)['visible'] and ui.js("document.querySelectorAll('.seg').length === 1"), info(ui))
@@ -124,6 +128,8 @@ def run(ui):
     ui.chrome.wait_for_js(ui.sid, "document.getElementById('captureAudio').dataset.state === 'disconnected'")
     ui.check('an ended capture cannot retain a connected or audio-detected claim',
              info(ui)['audio'] == 'Tab audio not connected', info(ui))
+    ui.check('once recording ends, the generic reload workaround is withdrawn',
+             info(ui)['visible'] and 'reloading the tab' not in info(ui)['text'], info(ui))
     ui.check('capture information introduces no unhandled errors', not info(ui)['errors'], info(ui))
 
 

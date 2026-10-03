@@ -39,14 +39,14 @@ function snapshot(text) {
 function controller(t, { respond = () => undefined, availability = async () => 'available',
   install = async () => true, focus = async () => ({ id: 2 }) } = {}) {
   const names = [
-    'claimHandoff', 'restoreStoredTranscript', 'ensureTranscriber', 'fatalRecognitionMessage',
+    'claimHandoff', 'restoreStoredTranscript', 'ensureTranscriber', 'fatalRecognitionMessage', 'listeningStatus',
     'popOut', 'backToSidebar', 'releaseForTransfer', 'recoverTransfer', 'reclaimAfterSwitch',
     'start', 'stop', 'teardown', 'armCapture', 'armCaptureAttempt', 'workerRequest', 'replyIsStale',
     'setRecording', 'setStatus', 'setState', 'showIssue', 'flushAutosave', 'scheduleAutosave',
     'requestMicStream', 'attachMic', 'disableMic', 'onMicState', 'onMicUpdate', 'setMicHint',
     'setMicIndicator', 'refreshMicPermission', 'onMicGrantReported', 'langName', 'showModelPanel', 'hideModelPanel',
     'startModelTimer', 'stopModelTimer', 'onModelProgress', 'onPageHide', 'restoreAutosave',
-    'recordingInProgress', 'explainReadOnlyView',
+    'recordingInProgress', 'explainReadOnlyView', 'downloadModelNow', 'previewModelState',
   ];
   const functions = names.map(name => {
     const match = source.match(new RegExp(`^(?:async )?function ${name}\\([^]*?^}`, 'm'));
@@ -67,7 +67,8 @@ function controller(t, { respond = () => undefined, availability = async () => '
   const el = Object.fromEntries(['record', 'popout', 'status', 'issues', 'dot', 'transcript',
     'download', 'clear', 'undoBar', 'lang', 'localOnly', 'includeMic', 'micHint',
     'micStatus', 'micGrant', 'prefsPanel', 'modelPanel', 'modelTitle', 'modelBody',
-    'modelState', 'modelHint', 'modelActions', 'modelElapsed', 'downloadModel', 'retryModel'].map(name => [name, element()]));
+    'modelState', 'modelHint', 'modelActions', 'modelElapsed', 'downloadModel', 'retryModel',
+    'captureHelp'].map(name => [name, element()]));
   el.lang.value = 'en-US'; el.prefsPanel.hidden = el.modelPanel.hidden = el.issues.hidden = true;
   const makeStream = () => {
     const track = { readyState: 'live', addEventListener() {}, stop() { this.readyState = 'ended'; } };
@@ -437,6 +438,115 @@ test('an open panel picks up the grant the permission page reports', async t => 
   assert.equal(c.el.micStatus.dataset.state, 'recording');
   assert.equal(c.h.transcriber.running, true, 'the meeting recognizer is untouched');
   assert.equal(c.instances.length, 2, 'one meeting recognizer plus one microphone recognizer');
+});
+
+// Language and on-device/cloud apply at the next recording. A microphone that
+// joins a running meeting must use that meeting's settings: reading the
+// next-recording controls could send microphone audio to the cloud while the
+// meeting, and its privacy disclosure, are on-device.
+test('a microphone granted mid-meeting uses the meeting\'s language and recognition mode', async t => {
+  let permission = 'prompt';
+  microphoneBrowser(t, { permission: () => permission });
+  const c = controller(t);
+  c.el.includeMic.checked = true;
+  c.el.localOnly.checked = true;
+  await c.h.refreshMicPermission();
+  assert.equal((await c.h.start()).ok, true);
+  assert.deepEqual({ ...c.h.transcriber.options }, { lang: 'en-US', processLocally: true });
+  c.el.lang.value = 'es-ES';
+  c.el.localOnly.checked = false;
+  permission = 'granted';
+  await c.h.onMicGrantReported({ micGrant: { newValue: { outcome: 'granted', at: 1 } } }, 'local');
+  await settle();
+  assert.equal(c.h.mic?.running, true);
+  assert.deepEqual({ ...c.h.mic.options }, { lang: 'en-US', processLocally: true });
+  assert.equal(c.instances[1].lang, 'en-US');
+  assert.equal(c.instances[1].processLocally, true);
+});
+
+test('re-enabling the microphone mid-meeting uses the meeting\'s language and recognition mode', async t => {
+  microphoneBrowser(t);
+  const c = controller(t);
+  const listener = source.match(/^el\.includeMic\.addEventListener\('change', \(\) => \{[^]*?^\}\);$/m);
+  assert.ok(listener, 'production microphone option listener exists');
+  let onChange;
+  c.el.includeMic.addEventListener = (type, fn) => { if (type === 'change') onChange = fn; };
+  c.h.savePrefsFromUi = () => {};
+  vm.runInContext(listener[0], c.h);
+  c.el.includeMic.checked = false;
+  c.el.localOnly.checked = true;
+  await c.h.refreshMicPermission();
+  assert.equal((await c.h.start()).ok, true);
+  assert.equal(c.h.mic?.running ?? false, false);
+  c.el.lang.value = 'es-ES';
+  c.el.localOnly.checked = false;
+  c.el.includeMic.checked = true;
+  onChange();
+  await settle(); await settle();
+  assert.equal(c.h.mic?.running, true);
+  assert.deepEqual({ ...c.h.mic.options }, { lang: 'en-US', processLocally: true });
+});
+
+// The notice describes the model this attempt is preparing. A language picked
+// meanwhile applies to the next recording and must not relabel this download.
+// The download loop re-checks availability every 1.5 s and re-renders the
+// notice; waiting for that re-check, not a fixed delay, proves it re-rendered.
+async function untilPolledAgain(calls) {
+  const seen = calls();
+  for (const deadline = Date.now() + 5000; calls() <= seen && Date.now() < deadline;) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.ok(calls() > seen, 'the download loop checked availability again');
+  await settle(); await settle();
+}
+
+test('model progress keeps naming the language being prepared after the selector changes', async t => {
+  const installation = deferred();
+  let checks = 0;
+  const c = controller(t, { availability: async () => { checks += 1; return 'downloadable'; },
+    install: () => installation.promise });
+  c.el.localOnly.checked = true;
+  const starting = c.h.start({ gesture: true });
+  for (let i = 0; i < 20 && !/speech model/.test(c.el.modelBody.textContent); i += 1) await settle();
+  assert.match(c.el.modelBody.textContent, /Chrome's en-US speech model/);
+  c.el.lang.value = 'fr-FR';
+  await untilPolledAgain(() => checks);
+  assert.match(c.el.modelBody.textContent, /Chrome's en-US speech model/);
+  assert.doesNotMatch(c.el.modelBody.textContent, /fr-FR/);
+  c.h.activeStart.abort();
+  installation.resolve(true);
+  await starting;
+});
+
+test('Download now keeps naming the language it is downloading after the selector changes', async t => {
+  const installation = deferred();
+  let checks = 0;
+  const c = controller(t, { availability: async () => { checks += 1; return 'downloadable'; },
+    install: () => installation.promise });
+  c.el.localOnly.checked = true;
+  const downloading = c.h.downloadModelNow();
+  for (let i = 0; i < 20 && !/speech model/.test(c.el.modelBody.textContent); i += 1) await settle();
+  assert.match(c.el.modelBody.textContent, /Chrome's en-US speech model/);
+  c.el.lang.value = 'fr-FR';
+  await untilPolledAgain(() => checks);
+  assert.match(c.el.modelBody.textContent, /Chrome's en-US speech model/);
+  c.h.modelDownload.abort();
+  installation.resolve(true);
+  await downloading;
+});
+
+// A language change from the other view updates the selector without
+// re-running the preview, so a pending check must describe what it checked.
+test('the first-run notice names the language it checked, not a later selector value', async t => {
+  const answer = deferred();
+  const c = controller(t, { availability: () => answer.promise });
+  c.el.localOnly.checked = true;
+  const preview = c.h.previewModelState();
+  c.el.lang.value = 'fr-FR';
+  answer.resolve('downloading');
+  await preview;
+  assert.match(c.el.modelBody.textContent, /Chrome's en-US speech model/);
+  c.h.stopModelTimer();
 });
 
 test('a grant reported while idle only refreshes the permission state', async t => {

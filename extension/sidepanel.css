@@ -216,7 +216,7 @@ select { min-height: 28px; padding: 4px 6px; border: 1px solid var(--border); bo
 .confirm-save { font-weight: 600; }
 
 .undo-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 12px; border-top: 1px solid var(--border); background: var(--soft-accent); font-size: 11px; }
-.undo-bar span { margin-right: auto; }
+.undo-bar span { margin-right: auto; min-width: 0; overflow-wrap: anywhere; }
 .undo-bar button { padding: 3px 9px; background: transparent; }
 #undoClearBtn { color: var(--accent); font-weight: 650; }
 

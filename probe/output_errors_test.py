@@ -31,6 +31,10 @@ def blocked_download(ui):
              and 'check' in data['announcement'].lower(), data)
     ui.check('and it says the transcript was cleared, so the loss is not a surprise',
              'cleared' in data['announcement'].lower(), data)
+    receipt = ui.js("document.getElementById('undoLabel').textContent")
+    ui.check('the visible Undo receipt says requested, never downloaded or saved',
+             receipt.startswith('Download requested: transcript-') and 'Downloaded' not in receipt
+             and 'saved' not in receipt.lower(), receipt)
 
     ui.js("document.getElementById('undoClearBtn').click()")
     time.sleep(.3)

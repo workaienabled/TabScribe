@@ -142,12 +142,52 @@ def stable_selection(ui):
     ui.check('releasing a click without selection flushes the latest speech', ui.js("document.querySelectorAll('.seg').length === 2 && document.querySelector('.seg .txt').textContent.startsWith('A corrected sentence')"))
 
 
+def back_to_live_applies_held(ui):
+    """Back to live applies corrections held for a selection before it jumps."""
+    ui.size(360, 420)
+    rows = ''.join(f"fixtureStore.update({i}, 'Settled sentence number {i} keeps the transcript long enough to scroll.', true, {i * 1000});" for i in range(14))
+    ui.js(f"fixtureStore.clear(); {rows} fixtureStore.update(14, 'Select this last line now.', false, 14000); {RENDER}")
+    ui.js("document.getElementById('autoscroll').checked=false; document.getElementById('autoscroll').dispatchEvent(new Event('change'))")
+    # Select near the live end, then scroll up to read history; the selection stays.
+    ui.js("""(() => {
+      const t = document.getElementById('transcript'); t.scrollTop = t.scrollHeight;
+      const rows = document.querySelectorAll('.seg .txt'), node = rows[rows.length - 1].firstChild;
+      const r = document.createRange(); r.setStart(node, 0); r.setEnd(node, 11);
+      getSelection().removeAllRanges(); getSelection().addRange(r);
+      t.scrollTop = 0;
+    })()""")
+    time.sleep(.2)
+    corrected = ('Select this last line now, corrected with many more words. ' * 4).strip()
+    ui.js(f"fixtureStore.update(14, {json.dumps(corrected)}, false, 14000); fixtureStore.update(15, 'Brand new speech after the selection.', true, 15000); {RENDER}")
+    held = ui.js("({selected: getSelection().toString(), row: document.querySelectorAll('.seg .txt')[14].textContent, jump: !document.getElementById('jumpLatestBtn').hidden})")
+    ui.check('a correction to the selected line is held while Back to live is offered',
+             held == {'selected': 'Select this', 'row': 'Select this last line now.', 'jump': True}, held)
+    ui.chrome.send('Browser.grantPermissions', permissions=['clipboardReadWrite', 'clipboardSanitizedWrite'])
+    ui.js("navigator.clipboard.writeText('__BACK_TO_LIVE_SENTINEL__')")
+    ui.js("document.getElementById('jumpLatestBtn').click()")
+    time.sleep(.2)
+    live = ui.js("""(() => {
+      const t = document.getElementById('transcript'), rows = [...document.querySelectorAll('.seg .txt')];
+      return {atEnd: t.scrollHeight - t.scrollTop - t.clientHeight < 2, corrected: rows[14].textContent,
+        last: rows.at(-1).textContent, selection: getSelection().toString(),
+        autoscroll: document.getElementById('autoscroll').checked};
+    })()""")
+    ui.check('Back to live applies held corrections and reaches the real end with Auto-scroll off',
+             live['atEnd'] and live['corrected'] == corrected
+             and live['last'] == 'Brand new speech after the selection.' and live['selection'] == '', live)
+    ui.check('Back to live keeps the Auto-scroll preference and the clipboard',
+             live['autoscroll'] is False
+             and ui.js('navigator.clipboard.readText()') == '__BACK_TO_LIVE_SENTINEL__', live)
+    ui.js("document.getElementById('autoscroll').checked=true; document.getElementById('autoscroll').dispatchEvent(new Event('change'))")
+
+
 if __name__ == '__main__':
     ui = UI()
     try:
         continuous(ui)
         punctuation_and_lines(ui)
         stable_selection(ui)
+        back_to_live_applies_held(ui)
     except Exception:
         ui.cleanup()
         raise

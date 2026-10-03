@@ -6,6 +6,8 @@ import { MIC_MESSAGES, MicTranscriber } from '../extension/mic.js';
 import { Transcriber } from '../extension/transcriber.js';
 
 const source = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
+// The production language-name table, so status text is checked against real names.
+const MODEL_LANG_NAMES = vm.runInNewContext(`(${source.match(/^const MODEL_LANG_NAMES = (\{[^]*?\});$/m)[1]})`);
 const settle = async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); };
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 function controller(names, bindings) {
@@ -52,8 +54,8 @@ function recognitionController(t) {
     'retryModel', 'modelActions'].map(name => [name, element()]));
   el.localOnly.checked = true; el.lang.value = 'en-US';
   const track = { readyState: 'live' };
-  const h = controller(['downloadModelNow', 'start', 'stop', 'ensureTranscriber', 'fatalRecognitionMessage', 'setStatus'], {
-    el, Transcriber, AbortController, activeStart: null, stopInProgress: false,
+  const h = controller(['downloadModelNow', 'start', 'stop', 'ensureTranscriber', 'fatalRecognitionMessage', 'setStatus', 'langName', 'listeningStatus'], {
+    el, Transcriber, AbortController, MODEL_LANG_NAMES, activeStart: null, stopInProgress: false,
     modelDownload: null,
     modelPreviewVersion: 0, armed: true, micGranted: false, micBlocked: false,
     mic: null, transcriber: null, handedOff: false, handoffBlocked: false, switching: false,
@@ -124,6 +126,30 @@ test('delayed onend after Stop resolves preserves the tab-ended reason until the
   instances[1].onerror({ error: 'not-allowed' }); instances[1].onend();
   assert.match(el.status.textContent, /Chrome denied speech recognition/);
   assert.equal(el.record.getAttribute('aria-pressed'), 'false');
+});
+
+test('Listening names the running language only when it is not English', async t => {
+  const { h, el, instances } = recognitionController(t);
+  el.localOnly.checked = false;
+  el.lang.value = 'es-ES';
+  await h.start({ gesture: true }); instances[0].onstart();
+  assert.equal(el.status.textContent, 'Listening in Spanish. Select any text to copy part of it.');
+  // A selector change is a choice for the next recording. After an automatic
+  // reconnect the status still describes the recognizer that is running.
+  el.lang.value = 'en-US';
+  instances[0].onend();
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(instances.length, 2, 'the recognizer reconnected on its own');
+  instances[1].onstart();
+  assert.equal(el.status.textContent, 'Listening in Spanish. Select any text to copy part of it.');
+  await h.stop({ reason: 'Stopped.' });
+  for (const lang of ['en-US', 'en-GB']) {
+    el.lang.value = lang;
+    await h.start({ gesture: true }); instances.at(-1).onstart();
+    assert.equal(el.status.textContent, 'Listening. Select any text to copy part of it.',
+      `${lang} is English, so the status does not name it`);
+    await h.stop({ reason: 'Stopped.' });
+  }
 });
 
 test('restart-limit has its specific retry remedy', t => {
