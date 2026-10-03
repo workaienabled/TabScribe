@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pipe_chrome import PipeChrome  # noqa: E402
 from toolbar_click import click_toolbar_icon  # noqa: E402
 from wer import report  # noqa: E402
+from ux_test import native_copy, select_transcript  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXT = os.path.abspath(os.path.join(HERE, "..", "extension"))
@@ -64,7 +65,6 @@ CLIP = os.environ.get("TABSCRIBE_CLIP", "sample1.wav")
 REFERENCE = REFERENCES[CLIP]
 TAIL_WORDS = TAIL_WORDS_BY_CLIP[CLIP]
 WER_THRESHOLD = 0.15
-CLIPBOARD_SENTINEL = "__tabscribe_sentinel_not_copied__"
 
 
 def unpacked_extension_id(path):
@@ -280,9 +280,11 @@ def main():
         chrome.wait_for_js(panel_sid, "!!document.getElementById('recordBtn')", timeout=30)
 
         print("\n=== UI SURFACE ===", flush=True)
-        for ctrl in ["recordBtn", "copyBtn", "downloadBtn", "clearBtn", "langSel", "localOnly"]:
+        for ctrl in ["recordBtn", "micStatusBtn", "popoutBtn", "prefsBtn", "downloadBtn", "clearScreenBtn", "clearBtn", "langSel", "localOnly"]:
             checks.add(f"control present: {ctrl}",
                        chrome.evaluate(panel_sid, f"!!document.getElementById('{ctrl}')", await_promise=False))
+        checks.add('Copy toolbar button is removed rather than hidden',
+                   chrome.evaluate(panel_sid, "!document.getElementById('copyBtn')"))
 
         model = chrome.evaluate(panel_sid,
                                 "SpeechRecognition.available({langs:['en-US'],processLocally:true})")
@@ -338,6 +340,47 @@ def main():
                 time.sleep(2)
             print(f"  recognizer settled: {settled}", flush=True)
         checks.add("on-device en-US model available", model == "available", f"availability={model}")
+
+        # Establish the model first: starting the fixture before installation
+        # can make Chrome's independent warm-up recognizer abort. Capture and
+        # audio checks below still run before the user presses Record.
+        print("\n=== REAL TAB CAPTURE INFORMATION ===", flush=True)
+        chrome.wait_for_js(panel_sid,
+            "document.getElementById('captureAudio')?.dataset.state === 'silent'", timeout=20)
+        chrome.wait_for_js(panel_sid,
+            "document.getElementById('captureTabTitle')?.textContent === 'TabScribe test audio' && "
+            f"document.getElementById('captureTabSite')?.textContent === '127.0.0.1:{PORT}'", timeout=10)
+        capture = chrome.evaluate(panel_sid, """({
+          title: document.getElementById('captureTabTitle').textContent,
+          site: document.getElementById('captureTabSite').textContent,
+          state: document.getElementById('captureAudio').dataset.state,
+          visible: document.getElementById('emptyHint').getBoundingClientRect().height > 0,
+          recording: document.getElementById('recordBtn').getAttribute('aria-pressed'),
+          segments: document.querySelectorAll('#transcript .seg').length,
+        })""")
+        checks.add('the empty state identifies the real captured audio tab and host',
+                   capture['title'] == 'TabScribe test audio'
+                   and capture['site'] == f'127.0.0.1:{PORT}' and capture['visible'], capture)
+        checks.add('real tab capture is connected and silent before Record',
+                   capture['state'] == 'silent' and capture['recording'] == 'false'
+                   and capture['segments'] == 0, capture)
+        try:
+            chrome.evaluate(page_sid, 'window.__play()')
+            chrome.wait_for_js(panel_sid,
+                "document.getElementById('captureAudio').dataset.state === 'audio'", timeout=15)
+            checks.add('real captured playback reports audio without starting recognition',
+                       chrome.evaluate(panel_sid,
+                           "document.getElementById('captureAudio').dataset.state === 'audio' && "
+                           "document.getElementById('recordBtn').getAttribute('aria-pressed') === 'false' && "
+                           "document.querySelectorAll('#transcript .seg').length === 0"))
+        finally:
+            chrome.evaluate(page_sid, "document.getElementById('audio').pause()")
+        chrome.wait_for_js(panel_sid,
+            "document.getElementById('captureAudio').dataset.state === 'silent'", timeout=10)
+        chrome.evaluate(page_sid, "document.getElementById('audio').currentTime = 0")
+        checks.add('pausing real playback restores silence and rewinds the recognition fixture',
+                   chrome.evaluate(panel_sid, "document.getElementById('captureAudio').dataset.state === 'silent'")
+                   and chrome.evaluate(page_sid, "document.getElementById('audio').paused && document.getElementById('audio').currentTime === 0"))
 
         print("\n=== RUN ===", flush=True)
         # Optional: prove the microphone side-channel cannot degrade the meeting
@@ -455,23 +498,22 @@ def main():
         checks.add(f"word error rate <= {int(WER_THRESHOLD * 100)}%", scored["wer"] <= WER_THRESHOLD,
                    f"WER={scored['wer']:.3f} accuracy={scored['accuracy_pct']}%")
 
-        # Poison the clipboard so a no-op Copy cannot masquerade as success.
-        # The Clipboard API refuses to write from an unfocused document, so the panel
-        # target is focused first.
+        # Select only speech. Native Ctrl+C must replace a real clipboard sentinel.
         chrome.send("Browser.grantPermissions",
                     permissions=["clipboardReadWrite", "clipboardSanitizedWrite"])
         chrome.send("Target.activateTarget", targetId=panel["targetId"])
         chrome.send("Emulation.setFocusEmulationEnabled", session_id=panel_sid, enabled=True)
         time.sleep(0.3)
-        chrome.evaluate(panel_sid, f"navigator.clipboard.writeText('{CLIPBOARD_SENTINEL}')")
-        chrome.evaluate(panel_sid, "document.getElementById('copyBtn').click()", await_promise=False)
-        time.sleep(1.0)
-        clip = chrome.evaluate(panel_sid, "navigator.clipboard.readText()") or ""
-        checks.add("Copy button overwrites the clipboard with the transcript",
-                   clip.strip() and clip.strip() != CLIPBOARD_SENTINEL, f"{len(clip)} chars")
+        selected = select_transcript(chrome, panel_sid)
+        clip = native_copy(chrome, panel_sid, panel['targetId'])
+        checks.add("native Ctrl+C overwrites the clipboard with the exact selected transcript",
+                   bool(selected) and clip == selected, f"{len(clip)} chars")
         print("\n=== CLIPBOARD ===", flush=True)
         print(clip.strip(), flush=True)
-        checks.add('clipboard preserves the exact recognized punctuation', clip.strip() == transcript.strip())
+        # Selection retains the visible segment line breaks; only whitespace
+        # differs from the flowed transcript used for the recognition score.
+        checks.add('clipboard preserves every recognized word and punctuation mark',
+                   ' '.join(clip.split()) == ' '.join(transcript.split()))
 
         clip_scored = report(REFERENCE, clip)
         checks.add("clipboard text matches the spoken audio", clip_scored["wer"] <= WER_THRESHOLD,

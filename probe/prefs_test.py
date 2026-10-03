@@ -29,6 +29,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pipe_chrome import PipeChrome  # noqa: E402
 from toolbar_click import click_toolbar_icon  # noqa: E402
+from ux_test import native_copy  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXT = os.path.abspath(os.path.join(HERE, "..", "extension"))
@@ -284,7 +285,7 @@ def main():
         # widths a Chrome side panel actually gets used at.
         row = chrome.evaluate(panel_sid, """
         (() => {
-          const ids = ['recordBtn', 'copyBtn', 'downloadBtn', 'clearScreenBtn', 'micStatusBtn', 'popoutBtn', 'prefsBtn'];
+          const ids = ['recordBtn', 'micStatusBtn', 'popoutBtn', 'prefsBtn', 'downloadBtn', 'clearScreenBtn', 'clearBtn'];
           const rects = ids.map(id => {
             const e = document.getElementById(id);
             const r = e.getBoundingClientRect();
@@ -302,7 +303,7 @@ def main():
         })()
         """, await_promise=False)
         print(f"  button row: {json.dumps(row)}", flush=True)
-        checks.add("all four top buttons fit on one row",
+        checks.add("all toolbar buttons fit on one row",
                    row.get("rows") == 1, json.dumps(row))
 
         chrome.evaluate(panel_sid, "document.getElementById('prefsBtn').click()",
@@ -511,6 +512,9 @@ def main():
         print(f"  selected {sel2.get('text')!r}; clipboard {after2!r}", flush=True)
         checks.add("unchecked: selection does NOT copy", after2 == SENTINEL,
                    f"clipboard={after2!r}")
+        manual = native_copy(chrome, panel_sid, panel['targetId'])
+        checks.add('unchecked: native Ctrl+C still copies the selected passage',
+                   bool(sel2.get('text')) and manual == sel2['text'], repr(manual))
 
         # --- 4. preferences persist across a Chrome restart -------------------
         print("\n=== PERSISTENCE ===", flush=True)

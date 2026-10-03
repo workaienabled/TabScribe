@@ -19,10 +19,10 @@
 import { Transcriber, TranscriptStore, buildAudioGraph, formatClock } from './transcriber.js';
 import * as prefs from './prefs.js';
 import { MicTranscriber, mergeTranscripts, MIC_MESSAGES, stopStream } from './mic.js';
+import { CaptureInfo } from './capture-info.js';
 
 const el = {
   record: document.getElementById('recordBtn'),
-  copy: document.getElementById('copyBtn'),
   download: document.getElementById('downloadBtn'),
   clearScreen: document.getElementById('clearScreenBtn'),
   hiddenNotice: document.getElementById('hiddenNotice'),
@@ -73,6 +73,13 @@ const el = {
   downloadModel: document.getElementById('downloadModelBtn'),
   retryModel: document.getElementById('retryModelBtn'),
 };
+
+const captureInfo = new CaptureInfo({
+  box: el.empty,
+  title: document.getElementById('captureTabTitle'),
+  site: document.getElementById('captureTabSite'),
+  audio: document.getElementById('captureAudio'),
+});
 
 // This same document serves both the side panel and the pop-out window; ?view=window
 // marks the latter. Only one capture per tab is possible (verified: a second
@@ -236,6 +243,7 @@ async function armCaptureAttempt({ retries = 0 } = {}) {
     targetTabId = res.tabId;
     targetTitle = res.title || `tab ${res.tabId}`;
     refreshRecordTitle();
+    void captureInfo.setTarget(targetTabId, targetTitle);
 
     stream = await navigator.mediaDevices.getUserMedia({
       audio: {
@@ -263,6 +271,7 @@ async function armCaptureAttempt({ retries = 0 } = {}) {
     });
 
     armed = true;
+    captureInfo.connect(stream, graph.ctx);
     return { ok: true };
   } catch (e) {
     const message = String(e && e.message ? e.message : e);
@@ -300,7 +309,7 @@ function showIssue(key, message = '') {
 }
 
 function reportUnexpected(error) {
-  showIssue('unexpected', `An unexpected extension error occurred: ${error?.message || error || 'unknown error'}. The transcript is kept. Copy or Download it before reopening TabScribe.`);
+  showIssue('unexpected', `An unexpected extension error occurred: ${error?.message || error || 'unknown error'}. The transcript is kept. Select text and press Ctrl+C, or use Download before reopening TabScribe.`);
 }
 // Last resort for an unanticipated browser callback, not a substitute for the
 // operation-specific handlers below. Leave the original error in DevTools too.
@@ -325,11 +334,8 @@ function setState(state) {
 }
 
 /**
- * Which tab is being captured, and in which mode.
- *
- * This used to be a title bar and a badge. With both gone, the information rides
- * on the Record control's tooltip — the one control that is always present and
- * always about the capture.
+ * The Record tooltip keeps the source name available after the empty-state
+ * capture information disappears. The separate warning discloses cloud mode.
  */
 let targetTitle = '';
 
@@ -520,7 +526,7 @@ function refreshUnsavedUi() {
   const unsaved = hasUnsavedTranscript();
   el.download.classList.toggle('unsaved', unsaved);
   el.download.setAttribute('aria-label',
-    unsaved ? 'Download transcript (not saved yet)' : 'Download transcript');
+    unsaved ? 'Download and clear transcript (not saved yet)' : 'Download and clear transcript');
 }
 
 /* ------------------------------------------------------------- persistence */
@@ -565,7 +571,7 @@ function flushAutosave() {
       showIssue('autosave');
       return true;
     } catch (e) {
-      showIssue('autosave', `Transcript autosave failed: ${e?.message || e}. Keep this view open and use Download or Copy before closing.`);
+      showIssue('autosave', `Transcript autosave failed: ${e?.message || e}. Keep this view open. Select text and press Ctrl+C, or use Download before closing.`);
       return false;
     }
   });
@@ -625,8 +631,7 @@ function render(store) {
   }
   const sel = transcriptSelection();
   let deferred = 0;
-  // Hidden keys are filtered here, and only here: the store still holds them, so
-  // Copy, Download, and the word count are unaffected by clearing the screen.
+  // Hidden keys filter the view only; Download still includes the whole store.
   const all = store.liveSegments();
   // Restoring a newer snapshot can remove rows (for example after Delete in
   // the other view). Do not leave old DOM text selectable after it leaves the
@@ -643,7 +648,6 @@ function render(store) {
   const segs = screenHidden.size ? all.filter((s) => !screenHidden.has(s.key)) : all;
 
   el.empty.style.display = all.length === 0 && nodes.size === 0 ? '' : 'none';
-  el.copy.disabled = store.isEmpty() && !sel;
   el.download.disabled = el.clear.disabled = store.isEmpty() && !mic?.hasText();
   el.clearScreen.disabled = segs.length === 0;
   hiddenNoticeRefresh(store);
@@ -691,10 +695,6 @@ function render(store) {
 function refreshSelectionUi() {
   const sel = transcriptSelection();
   const selecting = !!sel;
-  el.copy.setAttribute('aria-label', selecting ? 'Copy selected passage' : 'Copy transcript');
-  el.copy.title = selecting
-    ? 'Copy the passage you selected'
-    : 'Copy the whole transcript, or only the passage you select';
   el.transcript.classList.toggle('holding', selecting || pointerSelecting);
 
   // Selection gone: apply whatever was held back while it existed.
@@ -743,20 +743,10 @@ function showToast(message = 'Copied') {
 }
 
 /**
- * Confirm an action the user explicitly asked for.
- *
- * The toast is the quiet path and it is optional, so it cannot be the only
- * acknowledgement: with "Copy toast" off, pressing Copy or Download otherwise
- * produced no feedback at all and looked broken. Auto-copy stays silent when the
- * toast is off — it fires on every selection, and narrating it is the noise the
- * toggle exists to remove.
- *
- * The fallback is NOT the status line. That line belongs to recognition, and
- * writing "Copied" into it replaced "Listening" — worse, setStatus also clears
- * the error state, so copying a passage could erase a recognition failure and
- * leave the panel looking healthy while capture was dead. The acknowledgement
- * now goes to a live region for assistive technology and a brief mark on the
- * control that was pressed, neither of which can overwrite capture's story.
+ * Confirm toolbar actions without overwriting recognition status or errors.
+ * The optional toast is visual; the action log supplies the announcement, and
+ * the pressed control gets a brief mark when the toast is off. Selection-to-copy
+ * stays silent when its toast is off.
  */
 let didMarkTimer = null;
 
@@ -787,7 +777,7 @@ async function autoCopySelection() {
   const ok = await writeClipboard(text, requestId);
   if (requestId !== clipboardRequestId) return;
   if (!ok) {
-    // Do not claim success. The manual Copy button remains available.
+    // Native Ctrl+C remains available even if the Clipboard API fails.
     showIssue('copy', 'Auto-copy failed — press Ctrl+C to copy the selection.');
     return;
   }
@@ -1250,7 +1240,7 @@ async function releaseForTransfer() {
  * autosaving over the source's newer copy. Both switch controls route here.
  */
 function explainReadOnlyView(action) {
-  showIssue('switch', `Could not ${action}. Recording remains paused in this view. Copy or Download its transcript. Check the other view and retry the switch there; if none is open, close this view and reopen TabScribe from the toolbar icon on the meeting tab.`);
+  showIssue('switch', `Could not ${action}. Recording remains paused in this view. Select text and press Ctrl+C, or use Download. Check the other view and retry the switch there; if none is open, close this view and reopen TabScribe from the toolbar icon on the meeting tab.`);
 }
 
 async function recoverTransfer(wasRunning, message, released, safeToResume = false) {
@@ -1264,7 +1254,7 @@ async function recoverTransfer(wasRunning, message, released, safeToResume = fal
     setRecording(false);
     setState('error');
     setStatus('Recording paused in this view. The switch outcome could not be confirmed.', true);
-    showIssue('switch', `${message} The switch outcome could not be confirmed. This view will not record or autosave. Copy or Download its transcript. Check the other TabScribe view; if none is open, close this view and reopen TabScribe from the toolbar icon on the meeting tab.`);
+    showIssue('switch', `${message} The switch outcome could not be confirmed. This view will not record or autosave. Select text and press Ctrl+C, or use Download. Check the other TabScribe view; if none is open, close this view and reopen TabScribe from the toolbar icon on the meeting tab.`);
     return;
   }
   handedOff = false;
@@ -1490,7 +1480,7 @@ async function claimHandoff({ waitMs = 0 } = {}) {
       // the alert that says so.
       setState('error');
       setStatus('Recording paused in this view. The transcript transfer failed.', true);
-      showIssue('switch', `Could not receive the transcript: ${e?.message || e}. Recording is paused in this view. Copy or Download any recovered text. If another TabScribe view is open, check it and retry the switch there; otherwise close and reopen TabScribe from the toolbar icon on the meeting tab.`);
+      showIssue('switch', `Could not receive the transcript: ${e?.message || e}. Recording is paused in this view. Select any recovered text and press Ctrl+C, or use Download. If another TabScribe view is open, check it and retry the switch there; otherwise close and reopen TabScribe from the toolbar icon on the meeting tab.`);
       return { received: false, resume: false, failed: true, restored };
     }
     await new Promise((r) => setTimeout(r, 120));
@@ -1503,6 +1493,7 @@ async function refreshTarget() {
     targetTabId = res.tabId;
     targetTitle = res.title || `tab ${res.tabId}`;
     refreshRecordTitle();
+    void captureInfo.setTarget(targetTabId, targetTitle);
     showIssue('target');
   } else {
     showIssue('target', `Could not identify the meeting tab: ${res?.error || 'no reply'}. Click the TabScribe toolbar icon on that tab.`);
@@ -1666,6 +1657,7 @@ async function start({ gesture = false, allowMic = false } = {}) {
 
 async function teardown() {
   armed = false;
+  captureInfo.disconnect();
   // The microphone indicator must not stay lit after the panel lets the tab go.
   if (mic) {
     try { await mic.stop({ flushMs: 0 }); } catch (e) { /* best effort */ }
@@ -1699,7 +1691,7 @@ async function stop({ reason = '' } = {}) {
       render(transcriber.store);
     }
   } catch (e) {
-    failure = `Could not finish speech recognition: ${e?.message || e}. The transcript is kept; use Copy or Download.`;
+    failure = `Could not finish speech recognition: ${e?.message || e}. The transcript is kept. Select text and press Ctrl+C, or use Download.`;
     await teardown();
   } finally {
     stopInProgress = false;
@@ -1708,7 +1700,7 @@ async function stop({ reason = '' } = {}) {
     const transferOwnsView = handedOff || handoffBlocked || switching;
     if (!transferOwnsView) {
       setState(failure ? 'error' : 'idle');
-      setStatus(failure || reason || 'Stopped. Transcript kept — use Copy or Download.', !!failure);
+      setStatus(failure || reason || 'Stopped. Transcript kept — select text to copy or use Download.', !!failure);
     }
     el.record.disabled = transferOwnsView;
     setRecording(false);
@@ -2089,7 +2081,7 @@ function transcriptForSaving() {
   }
 }
 
-// Manual and automatic copy share ownership of fallback writes and feedback.
+// Only the latest selection may own fallback writes and feedback.
 let clipboardRequestId = 0;
 
 async function writeClipboard(text, requestId) {
@@ -2136,33 +2128,6 @@ async function writeClipboard(text, requestId) {
   }
 }
 
-async function copy() {
-  // A selection means "copy this part" — that is the whole point of being able to
-  // select. With nothing selected, fall back to the entire transcript.
-  const sel = transcriptSelection();
-  const selected = sel ? sel.toString().trim() : '';
-  const whole = transcriber ? transcriber.getText({ timestamps: el.timestamps.checked }) : '';
-  const text = selected || whole;
-
-  if (!text) { confirmAction('Nothing to copy', 'Nothing to copy yet.', el.copy); return; }
-
-  const requestId = ++clipboardRequestId;
-  const ok = await writeClipboard(text, requestId);
-  if (requestId !== clipboardRequestId) return;
-  if (!ok) {
-    showIssue('copy', 'Copy failed — press Ctrl+C with the text selected.');
-    return;
-  }
-
-  showIssue('copy');
-  const words = text.split(/\s+/).filter(Boolean).length;
-  confirmAction('Copied', selected
-    ? `Copied the selected passage (${words} words).`
-    : `Copied the whole transcript (${words} words).`, el.copy);
-}
-
-
-
 /*
  * There is deliberately no beforeunload handler.
  *
@@ -2178,8 +2143,7 @@ async function copy() {
  */
 
 function download() {
-  // Download is the one place the microphone appears: the live view and Copy
-  // stay exactly as they were.
+  // Microphone text belongs only in the download, never in selected passages.
   let text, microphoneWarning = '';
   try { text = transcriptForSaving(); } catch (e) {
     // The optional channel must not block export of the core meeting.
@@ -2205,7 +2169,7 @@ function download() {
   } catch (e) {
     if (url) { try { URL.revokeObjectURL(url); } catch (e2) { /* nothing to revoke */ } }
     showIssue('download', `Could not save the transcript: ${e && e.message ? e.message : e}. `
-      + 'Use Copy and paste it somewhere safe.');
+      + 'Select the text and press Ctrl+C, then paste it somewhere safe.');
     return false;
   }
   setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) { /* already released */ } }, 5000);
@@ -2338,7 +2302,7 @@ function performClear({ toast = 'Transcript deleted', status = 'Transcript delet
   following = true;
   el.jumpLatest.hidden = true;
   el.empty.style.display = '';
-  el.copy.disabled = el.download.disabled = el.clear.disabled = true;
+  el.download.disabled = el.clear.disabled = true;
 
   // Clearing the store alone would leave the in-flight utterance alive inside the
   // recognition session, and it would reappear on the next event. reset() abandons
@@ -2369,7 +2333,6 @@ el.record.addEventListener('click', () => {
   if (el.record.getAttribute('aria-pressed') === 'true') return stop();
   return start({ gesture: true });
 });
-el.copy.addEventListener('click', copy);
 el.download.addEventListener('click', download);
 el.clear.addEventListener('click', clear);
 el.confirmCancel.addEventListener('click', () => closeDeleteConfirm());
@@ -2666,7 +2629,7 @@ init().catch((error) => {
   setRecording(false);
   el.record.disabled = false;
   setState('error');
-  showIssue('startup', `TabScribe could not finish opening: ${error?.message || error}. Copy or Download any text before reopening TabScribe.`);
+  showIssue('startup', `TabScribe could not finish opening: ${error?.message || error}. Select any text and press Ctrl+C, or use Download before reopening TabScribe.`);
 }).finally(() => {
   if (workerStale) setStatus(STALE_WORKER_MESSAGE, true);
 });

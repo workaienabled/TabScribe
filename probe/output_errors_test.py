@@ -42,20 +42,32 @@ def blocked_download(ui):
 
 def output_errors(ui):
     ui.fixture(3)
+    ui.chrome.send('Browser.grantPermissions', permissions=['clipboardReadWrite', 'clipboardSanitizedWrite'])
+    ui.chrome.send('Target.activateTarget', targetId=ui.tid)
+    ui.chrome.send('Emulation.setFocusEmulationEnabled', session_id=ui.sid, enabled=True)
+    ui.js("navigator.clipboard.writeText('__DENIED_COPY_SENTINEL__')")
+    selected = ui.select_transcript()
     before = state(ui)['status']
     ui.js("""navigator.clipboard.writeText = async () => {throw new DOMException('Denied', 'NotAllowedError')};
       document.execCommand = () => false;
-      document.getElementById('copyBtn').click();""")
+      document.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));""")
     time.sleep(.2)
     data = state(ui)
-    ui.check('failed Copy is visible and offers manual copy',
-             'Copy failed' in data['issues'] and 'Ctrl+C' in data['issues'], data)
-    ui.check('failed Copy does not erase capture status or transcript',
+    ui.check('failed selection copy is visible and offers native Ctrl+C',
+             'copy failed' in data['issues'].lower() and 'Ctrl+C' in data['issues'], data)
+    ui.check('failed selection copy does not erase capture status or transcript',
              data['status'] == before and data['segs'] == 3, data)
+    ui.check('failed selection copy preserves focus and selection without a scratch element',
+             ui.js("document.activeElement.id === 'transcript' && !document.querySelector('textarea') && getSelection().toString()") == selected
+             and bool(selected))
+    ui.check('failed selection copy leaves the real clipboard untouched',
+             ui.js('navigator.clipboard.readText()') == '__DENIED_COPY_SENTINEL__')
     ui.js("URL.createObjectURL = () => {throw new Error('allocation failed')}; document.getElementById('downloadBtn').click()")
     data = state(ui)
+    download_issue = ui.js("document.querySelector('#issues [data-source=download]')?.textContent || ''")
     ui.check('download construction error is visible with a safe alternative',
-             'allocation failed' in data['issues'] and 'Copy' in data['issues'], data)
+             'allocation failed' in download_issue and 'Ctrl+C' in download_issue
+             and 'paste' in download_issue, download_issue)
     ui.check('download error preserves transcript and capture status',
              data['segs'] == 3 and data['status'] == before and data['unsaved'], data)
 

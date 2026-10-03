@@ -65,7 +65,7 @@ function controller(t, { respond = () => undefined, availability = async () => '
   const previousSelf = Object.getOwnPropertyDescriptor(globalThis, 'self');
   Object.defineProperty(globalThis, 'self', { configurable: true, value: { SpeechRecognition: Recognition } });
   const el = Object.fromEntries(['record', 'popout', 'status', 'issues', 'dot', 'transcript',
-    'copy', 'download', 'clear', 'undoBar', 'lang', 'localOnly', 'includeMic', 'micHint',
+    'download', 'clear', 'undoBar', 'lang', 'localOnly', 'includeMic', 'micHint',
     'micStatus', 'micGrant', 'prefsPanel', 'modelPanel', 'modelTitle', 'modelBody',
     'modelState', 'modelHint', 'modelActions', 'modelElapsed', 'downloadModel', 'retryModel'].map(name => [name, element()]));
   el.lang.value = 'en-US'; el.prefsPanel.hidden = el.modelPanel.hidden = el.issues.hidden = true;
@@ -110,6 +110,7 @@ function controller(t, { respond = () => undefined, availability = async () => '
     },
     navigator: { mediaDevices: { getUserMedia: async () => makeStream() } },
     buildAudioGraph: stream => ({ track: stream.getAudioTracks()[0], ctx: { state: 'running' }, cleanup: async () => {} }),
+    captureInfo: { setTarget() {}, connect() {}, disconnect() {} },
     prefs: { get: () => ({ windowWidth: 460, windowHeight: 780 }) },
     window: { close() {} },
     switchLog() {}, switchLogReset: async () => {}, setPopoutLabel() {},
@@ -330,7 +331,7 @@ for (const target of ['existing', 'missing', 'focus rejected']) {
       'focus-only must not create a new receiver if the existing popup vanishes');
     if (target === 'existing') assert.deepEqual(c.focused, [{ id: 2, focused: true, drawAttention: true }]);
     assert.equal(c.el.issues.hidden, false);
-    assert.match(c.h.issues.get('switch'), /Copy or Download/);
+    assert.match(c.h.issues.get('switch'), /Select (?:any recovered )?text and press Ctrl\+C, or use Download/);
     assert.match(c.h.issues.get('switch'), /toolbar/);
     assert.equal(c.el.popout.disabled, false);
   });
@@ -625,7 +626,7 @@ test('Sidebar in a failed-receiver window stays read-only and never overwrites t
   assert.equal(c.h.autosaveTimer, null, 'no autosave scheduled');
   await new Promise(resolve => setTimeout(resolve, 1300));
   assert.equal(c.storage.liveTranscript.snapshot.segments[0].text, 'NEWER speech from the resumed source');
-  assert.match(c.h.issues.get('switch'), /Copy or Download/);
+  assert.match(c.h.issues.get('switch'), /Select (?:any recovered )?text and press Ctrl\+C, or use Download/);
 });
 
 // An inert, handed-off panel presses Window only to focus the pop-out. If that

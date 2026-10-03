@@ -30,6 +30,11 @@ old version"* in the status line. If you see it, reload once more at
 Everything lives in one row of icon controls. Each has a tooltip and an
 accessible name; none carries its meaning in colour alone.
 
+- **Source tab:** while the transcript is empty, a bordered box identifies the
+  captured tab and its site. It distinguishes connected capture, detected audio,
+  silence, and paused or disconnected audio. Detected audio is not proof of speech.
+  If speech is playing but no transcript appears, try closing TabScribe, reloading
+  the tab, and then opening TabScribe again. The box disappears once text arrives.
 - **Record:** one toggle. Press to start, press again to stop. Stopping keeps the
   text for copying or saving, and starting again appends a new session instead of
   overwriting the previous one.
@@ -51,11 +56,10 @@ accessible name; none carries its meaning in colour alone.
 - **Auto-scroll:** follows new text only while you are at the bottom. Scroll up to
   read history; **Back to live** returns you without covering transcript text or
   changing your auto-scroll preference.
-- **Copy:** copies the passage you selected, or the whole transcript when nothing
-  is selected; the tooltip and accessible name say which. **Select to copy** is on
-  by default. The independent **Copy toast** toggle controls the brief “Copied”
-  confirmation for both automatic and manual copying. Copying does not replace the
-  recognition status on success. Paste the passage into your own AI chat;
+- **Copying:** selecting a passage copies it by default; native **Ctrl+C** also
+  works. There is no separate Copy button. The independent **Copy toast** toggle
+  controls the brief “Copied” confirmation for select-to-copy. Copying does not
+  replace recognition status. Paste the passage into your own AI chat;
   TabScribe does not send transcripts to an AI provider.
 - **Download:** always downloads the entire transcript as a plain-text `.txt` file,
   even with text selected, with timestamps if enabled. Downloading also clears the
@@ -82,9 +86,9 @@ accessible name; none carries its meaning in colour alone.
   control stays highlighted while text has no independently verified saved copy.
 - **Include my microphone in the saved file** (on by default): also transcribes
   your own speech and merges it into the **downloaded file only**. It is never
-  shown in the live transcript and never copied by Copy. See below.
-- **Delete transcript** (the red control at the far end of the row, deliberately
-  away from Clear screen): asks before deleting text that is not on disk.
+  shown in the live transcript and never included in copied passages. See below.
+- **Delete transcript** (the red control at the far right, separated from Clear
+  screen by a divider): asks before deleting text that is not on disk.
   **Download first** saves the file and clears the transcript in one action, which
   answers the question. Or choose **Delete** to discard it without saving.
   TabScribe does not have downloads permission and cannot verify file completion

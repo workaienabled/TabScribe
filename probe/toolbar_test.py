@@ -1,23 +1,31 @@
-"""The minimal toolbar: one Record toggle, icon actions, and a clear-screen.
+"""The minimal toolbar groups capture controls before transcript actions.
 
-Covers the five changes requested together, because they share one row and one
-set of state transitions:
-
-  * Start and Stop merged into a single Record toggle.
-  * Copy and Download moved to the top row as icons, with no visible text.
-  * A clear-screen control that empties the VIEW while the download keeps
-    everything — the distinction that makes it different from Delete.
-  * The microphone status indicator, which doubles as the Allow control when the
-    grant is missing.
-  * The unsaved state, now shown on the Download control rather than by a
-    close dialog.
+Copy has no toolbar control: selection and native Ctrl+C provide that action.
+Download, Clear screen, and Delete remain named icon-only controls; clearing the
+view must not remove speech from the downloaded file. Record and microphone
+state transitions and the unsaved marker are checked through the real controls.
 
 Run with DISPLAY pointing at a private Xvfb.
 """
+from html.parser import HTMLParser
+from pathlib import Path
 import sys
 import time
 
 from ux_test import UI
+
+
+def assert_copy_button_removed():
+    """The Copy control must be removed from markup, not merely hidden."""
+    class ControlsParser(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            assert dict(attrs).get('id') != 'copyBtn', 'copyBtn must be removed, not hidden'
+
+    markup = Path(__file__).resolve().parents[1] / 'extension' / 'sidepanel.html'
+    ControlsParser().feed(markup.read_text())
+    controller = markup.with_name('sidepanel.js').read_text()
+    for obsolete in ('use Copy', 'Copy or Download', 'Download or Copy'):
+        assert obsolete not in controller, f'guidance still names the removed Copy button: {obsolete}'
 
 
 def record_toggle(ui):
@@ -74,12 +82,12 @@ def record_toggle(ui):
 
 
 def icon_actions(ui):
-    """Copy and Download live in the top row, as icons with names."""
+    """Capture and output actions share one row without a redundant Copy button."""
     top = ui.js("""(() => {
       const row = document.querySelector('.controls');
       const inRow = (id) => {
         const el = document.getElementById(id);
-        return !!(el && row && row.contains(el));
+        return !!(el && row && el.parentElement === row);
       };
       const shape = (id) => {
         const el = document.getElementById(id);
@@ -90,26 +98,39 @@ def icon_actions(ui):
           name: el.getAttribute('aria-label') || '',
           title: el.getAttribute('title') || '',
           width: Math.round(el.getBoundingClientRect().width),
+          height: Math.round(el.getBoundingClientRect().height),
         };
       };
       return {
-        copyInRow: inRow('copyBtn'),
+        copyAbsent: !document.getElementById('copyBtn'),
         downloadInRow: inRow('downloadBtn'),
         clearInRow: inRow('clearScreenBtn'),
-        copy: shape('copyBtn'),
+        deleteInRow: inRow('clearBtn'),
         download: shape('downloadBtn'),
         clearScreen: shape('clearScreenBtn'),
+        delete: shape('clearBtn'),
+        order: [...row.children].map(el => el.id
+          || (el.classList.contains('control-spacer') ? 'spacer' : 'separator')),
+        directButtons: [...row.querySelectorAll('button')].every(el => el.parentElement === row),
         footerGone: !document.querySelector('footer.footer'),
       };
     })()""")
-    ui.check('Copy and Download moved into the top control row',
-             top['copyInRow'] and top['downloadInRow'], top)
+    ui.check('Copy is removed, not hidden or moved elsewhere', top['copyAbsent'], top)
+    ui.check('Download, Clear screen, and Delete are direct toolbar children',
+             top['downloadInRow'] and top['clearInRow'] and top['deleteInRow']
+             and top['directButtons'], top)
+    ui.check('capture controls precede grouped output actions, with Delete separated',
+             top['order'] == ['recordBtn', 'micStatusBtn', 'popoutBtn', 'prefsBtn',
+                              'spacer', 'downloadBtn', 'clearScreenBtn', 'separator', 'clearBtn'],
+             top['order'])
     ui.check('the footer bar is gone entirely',
              top['footerGone'] is True, top['footerGone'])
-    for key in ('copy', 'download', 'clearScreen'):
+    for key in ('download', 'clearScreen', 'delete'):
         shape = top[key]
         ui.check(f'{key} is icon-only',
                  shape.get('hasIcon') and shape.get('text') == '', shape)
+        ui.check(f'{key} retains a 28px target',
+                 shape.get('width') == 28 and shape.get('height') == 28, shape)
         # An icon with no name is unusable with a screen reader, and a tooltip
         # is what makes it learnable with a mouse. Both, not either.
         ui.check(f'{key} still has an accessible name and a tooltip',
@@ -275,6 +296,10 @@ def unsaved_state_without_a_prompt(ui, download_dir):
 if __name__ == '__main__':
     import tempfile
 
+    assert_copy_button_removed()
+    if sys.argv[1:] == ['--markup-only']:
+        print('PASS: copyBtn is absent from the toolbar markup')
+        sys.exit(0)
     ui = UI()
     try:
         with tempfile.TemporaryDirectory(prefix='tabscribe-toolbar-dl-') as downloads:

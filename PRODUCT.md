@@ -31,17 +31,23 @@
   controls. Their absence is intentional, not a missing roadmap feature.
 - Do not add an embedded AI client, provider picker, API-key setup, automatic upload,
   or an “Ask AI” button unless the founder separately requests an integration.
-- Copy may mean a selected passage or the whole transcript; label that scope clearly.
-  Download always means the whole transcript, even while a passage is selected.
+- Copying uses text selection, with default-on select-to-copy and native Ctrl+C;
+  there is no separate Copy button. Download always means the whole transcript,
+  even while a passage is selected.
   Download also clears what it saved, so one press ends a meeting; because an
   anchor click cannot prove the file reached disk, that clear is always backed by
   Undo and its feedback says the text was cleared rather than claiming it is safe.
 - Keep default-on select-to-copy and the separate optional short “Copied” toast.
   Copy confirmation must not replace recognition status or flash the transcript.
 - Keep occasional settings behind the gear. Theme, reading size, language, and
-  ergonomic preferences must not clutter the main view. Screen-only Clear and
-  destructive Delete live in the toolbar by the founder's later request; Delete
-  stays at the far right, apart from Clear, with confirmation for new work and Undo.
+  ergonomic preferences must not clutter the main view. Group capture controls
+  at the left and Download, screen-only Clear, and Delete at the right. Separate
+  destructive Delete with a divider and retain confirmation for new work and Undo.
+- Before any transcript exists, show the source tab's title and site in a visible
+  box, with independent capture-connection and audio-activity status. Audio activity
+  does not prove that speech was detected. Include the close-TabScribe, reload-tab,
+  reopen-TabScribe workaround when speech is playing but no text appears. Hide the
+  box once text arrives; clearing the view alone must not suggest capture failed.
 - Preserve selection-safe updates, audible tab playback, remembered window size,
   and the on-device-only default. No model-ready/Done banner.
 - Keep the Window/Sidebar text label at every supported width. Do not hide that

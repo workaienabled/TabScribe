@@ -90,12 +90,12 @@ def punctuation_and_lines(ui):
     ui.check('selected copy preserves punctuation and the embedded newline', selected_copy == text, selected_copy)
     ui.js('getSelection().removeAllRanges()')
     time.sleep(.1)
-    ui.js("navigator.clipboard.writeText('__WHOLE_PUNCTUATION_SENTINEL__'); document.getElementById('copyBtn').click()")
-    time.sleep(.3)
+    selected_all = ui.select_transcript()
+    full_copy = ui.native_copy()
+    ui.check('native Ctrl+C preserves every punctuation mark and embedded newline',
+             selected_all == full_copy == text, full_copy)
     # Whole-transcript export retains its existing flowed format without timestamps.
     expected = text.replace('\n', ' ')
-    full_copy = ui.js('navigator.clipboard.readText()')
-    ui.check('whole-transcript copy preserves every punctuation mark', full_copy == expected, full_copy)
     with tempfile.TemporaryDirectory(prefix='tabscribe-punctuation-download-') as directory:
         downloaded = ui.download_and_read(directory)
         ui.check('download preserves every punctuation mark', downloaded == expected, downloaded)

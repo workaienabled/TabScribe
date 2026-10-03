@@ -71,7 +71,7 @@ function transferController({ respond, saved, extraFunctions = [], getUserMedia 
   const messages = [], writes = [], timers = new Map();
   const storage = saved ? { liveTranscript: structuredClone(saved) } : {};
   const el = Object.fromEntries(['record', 'popout', 'status', 'issues', 'transcript',
-    'copy', 'download', 'undoBar', 'includeMic', 'dot'].map(name => [name, element()]));
+    'download', 'undoBar', 'includeMic', 'dot'].map(name => [name, element()]));
   const track = { readyState: 'live', addEventListener() {}, stop() { this.readyState = 'ended'; } };
   const stream = { getAudioTracks: () => [track], getTracks: () => [track] };
   let timerId = 0, starts = 0, now = 1000;
@@ -110,6 +110,7 @@ function transferController({ respond, saved, extraFunctions = [], getUserMedia 
     },
     navigator: { mediaDevices: { getUserMedia: getUserMedia || (async () => stream) } },
     buildAudioGraph: () => ({ track, cleanup: async () => {} }),
+    captureInfo: { setTarget() {}, connect() {}, disconnect() {} },
     refreshRecordTitle() {}, updateModeSummary() {}, switchLog() {}, setPopoutLabel() {},
     refreshMicPermission: async () => {}, onMicState() {}, onMicUpdate() {},
     start: async () => { starts += 1; },
@@ -117,7 +118,7 @@ function transferController({ respond, saved, extraFunctions = [], getUserMedia 
     // scheduling execute their actual controller implementations.
     render(store) {
       el.transcript.textContent = store.toText();
-      el.copy.disabled = el.download.disabled = store.isEmpty();
+      el.download.disabled = store.isEmpty();
       h.scheduleAutosave();
     },
   }, source.slice(source.indexOf("const AUTOSAVE_KEY ="), source.indexOf('function flushAutosave(')));
@@ -224,7 +225,6 @@ test('startup claim rejection displays the saved transcript without claiming cap
   } });
   await c.h.init();
   assert.equal(c.el.transcript.textContent, 'Earlier saved transcript');
-  assert.equal(c.el.copy.disabled, false);
   assert.equal(c.el.download.disabled, false);
   assert.equal(c.el.record.disabled, true);
   assert.equal(c.messages.some(m => m.type === 'GET_STREAM_ID'), false);

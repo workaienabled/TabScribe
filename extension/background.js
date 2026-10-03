@@ -326,17 +326,24 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
         let title = '';
 
         if (tabId != null && !validChromeId(tabId)) throw new Error('Invalid tab ID.');
-        if (tabId == null) {
-          const stored = await chrome.storage.session.get([TARGET_KEY, 'targetTabTitle']);
-          tabId = stored[TARGET_KEY];
-          title = stored.targetTabTitle || '';
+        let stored = {};
+        try { stored = await chrome.storage.session.get([TARGET_KEY, 'targetTabTitle']); }
+        catch (e) {
+          // Without an explicit target, this read is required to choose the source.
+          if (tabId == null) throw e;
         }
+        if (tabId == null) tabId = stored[TARGET_KEY];
+        if (tabId === stored[TARGET_KEY]) title = stored.targetTabTitle || '';
         if (!validChromeId(tabId)) {
           const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
           if (!validChromeId(active?.id)) throw new Error('No active tab to capture.');
           tabId = active.id;
           title = active.title || '';
         }
+        // Explicit targets also need their title; otherwise arming replaces the
+        // name saved by the toolbar invocation with an empty string.
+        try { title = (await chrome.tabs.get(tabId)).title || title; }
+        catch (e) { /* Missing metadata must not prevent an authorized capture. */ }
 
         // tabCapture requires an active extension invocation on the target tab,
         // granted by the user's click on the toolbar action. Host permissions do

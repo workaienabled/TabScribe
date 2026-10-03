@@ -1,7 +1,7 @@
 """Robustness checks for the merge review, in real isolated Chrome.
 
-These exercise error and hand-off paths that the feature tests do not: explicit
-actions must confirm themselves even when the optional toast is silenced, a
+These exercise error and hand-off paths that the feature tests do not: selection
+copy stays silent with its toast off, explicit downloads still acknowledge, a
 failed download must say so, the pop-out control must not contradict its
 accessible name, and a second pop-out click must focus the existing window
 rather than attempting a second capture of an already-captured tab.
@@ -10,6 +10,7 @@ Transcript text is an explicit UI fixture, not speech evidence.
 Run with DISPLAY pointing at a private Xvfb: python3 probe/robustness_test.py
 """
 import sys
+import tempfile
 import time
 import argparse
 
@@ -31,7 +32,7 @@ def robustness(ui):
     ui.chrome.send('Target.activateTarget', targetId=ui.tid)
     ui.chrome.send('Emulation.setFocusEmulationEnabled', session_id=ui.sid, enabled=True)
 
-    # --- explicit actions must confirm themselves with the toast silenced -----
+    # Selection copy remains functional and quiet with the toast silenced.
     ui.js("""(() => {
       const t = document.getElementById('copyToast');
       t.checked = false; t.dispatchEvent(new Event('change'));
@@ -39,32 +40,38 @@ def robustness(ui):
     })()""")
     time.sleep(.2)
     ui.js("navigator.clipboard.writeText('__NOT_COPIED__')")
-    click(ui, 'copyBtn')
+    announced_before = ui.js("document.getElementById('actionLog').textContent")
+    selected = ui.select_transcript()
+    ui.js("document.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}))")
     time.sleep(.4)
-    state = ui.js("({status: document.getElementById('status').textContent, clip: null})")
+
     copied = ui.js("navigator.clipboard.readText()")
     # The acknowledgement deliberately does NOT go to the status line: that line
     # belongs to recognition, and a copy used to erase "Listening" and any
     # recognition error with it. See action_feedback_test.py.
     ack = ui.js("""({
       announced: (document.getElementById('actionLog') || {}).textContent || '',
-      done: document.getElementById('copyBtn').classList.contains('did'),
+      markedControls: document.querySelectorAll('button.did').length,
+      toastShown: document.getElementById('toast').classList.contains('show'),
       status: document.getElementById('status').textContent,
     })""")
-    ui.check('manual Copy acknowledges itself without touching the status line',
-             'copied' in ack['announced'].lower() and ack['done']
-             and 'copied' not in ack['status'].lower(), ack)
-    ui.check('manual Copy with the toast off still copies the transcript',
-             copied.startswith('Segment 1.'), copied[:40])
+    ui.check('selection copy with the toast off makes no visual or spoken announcement',
+             ack['announced'] == announced_before and ack['markedControls'] == 0
+             and not ack['toastShown'] and ack['status'] == '', ack)
+    ui.check('selection copy with the toast off still copies the exact transcript',
+             bool(selected) and copied == selected, copied)
 
     ui.js("document.getElementById('status').textContent = ''")
-    click(ui, 'downloadBtn')
-    time.sleep(.6)
+    expected = ui.js('fixtureStore.toText()')
+    with tempfile.TemporaryDirectory(prefix='tabscribe-robustness-dl-') as directory:
+        written = ui.download_and_read(directory)
+    ui.check('Download writes the complete transcript to disk',
+             bool(expected) and written == expected, written)
     downloaded = ui.js("""({
       announced: (document.getElementById('actionLog') || {}).textContent || '',
       done: document.getElementById('downloadBtn').classList.contains('did'),
     })""")
-    ui.check('Download confirms that a file was written',
+    ui.check('Download acknowledges its request independently of the optional toast',
              'download' in downloaded['announced'].lower() and downloaded['done'],
              downloaded)
 

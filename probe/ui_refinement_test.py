@@ -49,8 +49,11 @@ def surface(ui):
                     labelWidth:label.width, overflow:document.documentElement.scrollWidth>innerWidth,
                     toolbarHeight:document.querySelector('.controls').getBoundingClientRect().height};
                 })()""")
-                ui.check(f'{theme} {width}px active={active}: eight aligned targets, labelled switch, no overflow',
-                         len(shape['boxes']) == 8 and shape['centreSpread'] <= .25
+                ui.check(f'{theme} {width}px active={active}: seven aligned targets, labelled switch, no overflow',
+                         [r['id'] for r in shape['boxes']] == [
+                             'recordBtn', 'micStatusBtn', 'popoutBtn', 'prefsBtn',
+                             'downloadBtn', 'clearScreenBtn', 'clearBtn']
+                         and shape['centreSpread'] <= .25
                          and all(r['w'] >= 28 and r['h'] >= 28 and r['x'] >= 0 and r['right'] <= width for r in shape['boxes'])
                          and shape['labelWidth'] > 20 and not shape['overflow']
                          and shape['toolbarHeight'] <= 48, shape)

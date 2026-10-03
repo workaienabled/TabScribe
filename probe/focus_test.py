@@ -23,15 +23,15 @@ def click(ui, element):
 def focus(ui):
     ui.size(360)
     empty = ui.js("document.getElementById('emptyHint').innerText.toLowerCase()")
-    ui.check('empty state explains meeting → copy → AI → download',
-             all(word in empty for word in ['meeting','copy','ai','download']), empty)
+    ui.check('empty state explains selection copy, full download, clearing, and Undo',
+             all(word in empty for word in ['select','copy','full transcript','download','clear','undo']), empty)
     ui.check('no app Find UI or extra transcript toolbar', ui.js("!document.getElementById('findBtn') && !document.getElementById('findPanel') && !document.querySelector('.transcript-tools')"))
     ui.check('search module removed rather than hidden', not (ROOT/'extension/transcript-search.js').exists())
     ui.check('browser Find shortcut is not intercepted', ui.js("(() => { const e=new KeyboardEvent('keydown',{key:'f',ctrlKey:true,bubbles:true,cancelable:true}); document.dispatchEvent(e); return !e.defaultPrevented; })()"))
     ui.check('the footer holds status only, no duplicate actions', ui.js("document.querySelectorAll('.footer button').length === 0"))
-    ui.check('copy and download are in the one control row', ui.js("(() => { const r=document.querySelector('.controls'); return r.contains(document.getElementById('copyBtn')) && r.contains(document.getElementById('downloadBtn')); })()"))
+    ui.check('Download stays in the control row without a Copy button', ui.js("(() => { const r=document.querySelector('.controls'); return !document.getElementById('copyBtn') && document.getElementById('downloadBtn').parentElement === r; })()"))
     ui.check('Delete is in the control row, away from Clear screen', ui.js("(() => { const row=document.querySelector('.controls'), del=document.getElementById('clearBtn'), clr=document.getElementById('clearScreenBtn'); const items=[...row.children]; return row.contains(del) && Math.abs(items.indexOf(del)-items.indexOf(clr)) > 1; })()"))
-    ui.check('download is named explicitly', ui.js("document.getElementById('downloadBtn').getAttribute('aria-label') === 'Download transcript'"))
+    ui.check('download names both saving and clearing', ui.js("document.getElementById('downloadBtn').getAttribute('aria-label') === 'Download and clear transcript'"))
     ui.check('no title bar or footer bar', ui.js("!document.querySelector('header.bar') && !document.querySelector('footer.footer')"))
     ui.fixture(3)
     ui.capture_store()
@@ -41,13 +41,15 @@ def focus(ui):
     click(ui, 'recordBtn')
     ui.chrome.wait_for_js(ui.sid, "document.getElementById('status').textContent.startsWith('Stopped.')")
     stopped = ui.js("document.getElementById('status').textContent")
-    ui.check('Stop points to the visible Download action', 'Download' in stopped and 'Save' not in stopped, stopped)
-    ui.check('unselected copy action states full scope', ui.js("document.getElementById('copyBtn').getAttribute('aria-label') === 'Copy transcript'"))
+    ui.check('Stop explains selection copying and Download without a Copy button',
+             'select text to copy' in stopped and 'Download' in stopped
+             and 'use Copy' not in stopped, stopped)
     ui.chrome.send('Browser.grantPermissions', permissions=['clipboardReadWrite','clipboardSanitizedWrite'])
     ui.chrome.send('Target.activateTarget', targetId=ui.tid)
     ui.chrome.send('Emulation.setFocusEmulationEnabled', session_id=ui.sid, enabled=True)
     ui.js("navigator.clipboard.writeText('__NOT_COPIED__')")
     selected = ui.js("""(() => {
+      document.getElementById('transcript').focus({preventScroll: true});
       const node=document.querySelector('.seg .txt').firstChild;
       const start=node.data.indexOf('We discussed');
       const r=document.createRange(); r.setStart(node,start); r.setEnd(node,start+'We discussed the roadmap'.length);
@@ -55,24 +57,18 @@ def focus(ui):
       document.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));
       return s.toString();
     })()""")
-    ui.chrome.wait_for_js(ui.sid, "document.getElementById('copyBtn').getAttribute('aria-label') === 'Copy selected passage'")
     time.sleep(.25)
     copied = ui.js('navigator.clipboard.readText()')
     ui.check('select-to-copy puts the exact passage on the real clipboard', bool(selected) and copied==selected, {'selected':selected,'clipboard':copied})
-    ui.check('copy label describes the selected passage', ui.js("document.getElementById('copyBtn').getAttribute('aria-label') === 'Copy selected passage'"))
-    ui.js("document.getElementById('copyToast').checked=false; document.getElementById('copyToast').dispatchEvent(new Event('change')); window.statusBeforeCopy=document.getElementById('status').textContent")
+    ui.check('selection remains available after auto-copy', ui.js('getSelection().toString()') == selected)
+    ui.js("document.getElementById('copyToast').checked=false; document.getElementById('copyToast').dispatchEvent(new Event('change')); document.getElementById('selectToCopy').checked=false; document.getElementById('selectToCopy').dispatchEvent(new Event('change')); window.statusBeforeCopy=document.getElementById('status').textContent; window.announcementBeforeCopy=document.getElementById('actionLog').textContent")
     time.sleep(1.2)
-    ui.js("navigator.clipboard.writeText('__MANUAL_SENTINEL__')")
-    click(ui, 'copyBtn')
-    time.sleep(.25)
-    ui.check('manual copy still copies only the selected passage', ui.js('navigator.clipboard.readText()')==selected)
-    # The toggle silences the toast, which fires on every selection while reading.
-    # It must not silence an action the user explicitly pressed: with no toast and
-    # no status, Copy looked broken. Auto-copy stays quiet (asserted in prefs_test).
-    # The acknowledgement is the control itself plus a live-region announcement.
-    # It must NOT be the status line, which belongs to recognition: writing there
-    # erased "Listening" and cleared recognition errors (action_feedback_test.py).
-    ui.check('manual copy respects the toast toggle but still acknowledges itself', ui.js("(() => { const log=document.getElementById('actionLog'); return !document.getElementById('toast').classList.contains('show') && !!log && /copied/i.test(log.textContent) && document.getElementById('copyBtn').classList.contains('did') && document.getElementById('copyBtn').getAttribute('aria-label') === 'Copy selected passage'; })()"))
+    copied = ui.native_copy()
+    ui.check('native Ctrl+C copies the exact passage even with select-to-copy disabled',
+             copied == selected, {'selected': selected, 'clipboard': copied})
+    ui.check('native Ctrl+C preserves selection and focus', ui.js("document.activeElement.id === 'transcript' && getSelection().toString()") == selected)
+    ui.check('native copy stays silent and leaves recognition status alone', ui.js("!document.getElementById('toast').classList.contains('show') && document.getElementById('actionLog').textContent === announcementBeforeCopy && document.getElementById('status').textContent === statusBeforeCopy"))
+    ui.js("document.getElementById('selectToCopy').checked=true; document.getElementById('selectToCopy').dispatchEvent(new Event('change'))")
     whole = ui.js('fixtureStore.toText()')
     with tempfile.TemporaryDirectory(prefix='tabscribe-download-test-') as directory:
         for timestamps in [False, True]:
@@ -105,14 +101,21 @@ def focus(ui):
                      ui.js("document.querySelectorAll('.seg').length") == 3)
     ui.js("getSelection().removeAllRanges();document.getElementById('tsToggle').checked=false;document.getElementById('tsToggle').dispatchEvent(new Event('change'));document.getElementById('copyToast').checked=true;document.getElementById('copyToast').dispatchEvent(new Event('change'))")
     time.sleep(.2)
+    selected_all = ui.select_transcript()
+    copied_all = ui.native_copy()
+    ui.check('selecting all speech and native Ctrl+C copy every segment in order',
+             bool(selected_all) and copied_all == selected_all
+             and ' '.join(copied_all.split()) == whole,
+             {'selected': selected_all, 'clipboard': copied_all})
     ui.js("navigator.clipboard.writeText('__WHOLE_SENTINEL__')")
-    click(ui,'copyBtn')
+    ui.js("document.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}))")
     time.sleep(.2)
-    ui.check('Copy all copies the whole transcript with no selection', ui.js('navigator.clipboard.readText()')==whole)
-    ui.check('manual copy uses the optional short Copied toast', ui.js("document.getElementById('toast').classList.contains('show') && document.getElementById('toast').textContent==='Copied' && document.getElementById('copyBtn').getAttribute('aria-label')==='Copy transcript'"))
+    ui.check('select-to-copy can copy all speech without a toolbar action',
+             ui.js('navigator.clipboard.readText()') == selected_all)
+    ui.check('selection copy uses the optional short Copied toast', ui.js("document.getElementById('toast').classList.contains('show') && document.getElementById('toast').textContent==='Copied'"))
     for width in [280,320,360,640]:
         ui.size(width,620)
-        ui.check(f'copy/download stay on screen at {width}px', ui.js("(() => {const buttons=[...document.querySelectorAll('.controls button')].map(e=>e.getBoundingClientRect());return buttons.every(r=>r.x>=0 && r.right<=innerWidth) && document.documentElement.scrollWidth<=innerWidth && Math.max(...buttons.map(r=>r.top))<Math.min(...buttons.map(r=>r.bottom));})()"))
+        ui.check(f'capture and transcript actions stay on screen at {width}px', ui.js("(() => {const buttons=[...document.querySelectorAll('.controls button')].map(e=>e.getBoundingClientRect());return buttons.every(r=>r.x>=0 && r.right<=innerWidth) && document.documentElement.scrollWidth<=innerWidth && Math.max(...buttons.map(r=>r.top))<Math.min(...buttons.map(r=>r.bottom));})()"))
     ui.fixture(80)
     ui.size(360, 420)
     ui.js("document.getElementById('transcript').scrollTop=0")

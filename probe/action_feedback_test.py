@@ -8,14 +8,12 @@ Real Chrome, real clipboard, real fixture transcript. The transcript text is a
 UI fixture, not recognition evidence.
 """
 import sys
+import tempfile
 import time
 
 from focus_test import click
 from ux_test import UI
 
-# The announcement channel does not exist yet in the pre-fix code. Read it
-# defensively so this suite reports a failed ASSERTION rather than dying with a
-# TypeError, which would prove nothing about the behaviour under test.
 ANNOUNCED = "(document.getElementById('actionLog') || {}).textContent || ''"
 
 
@@ -40,36 +38,41 @@ def acknowledgement(ui):
       t.checked = false; t.dispatchEvent(new Event('change'));
     })()""")
 
-    # --- the capture story must survive an explicit Copy --------------------
+    # Selection copy must leave recognition failures visible and stay quiet.
     failed = failing_state(ui)
     ui.check('the panel really is reporting a recognition failure',
              'error' in ui.js("document.getElementById('status').className"), failed)
     ui.js("navigator.clipboard.writeText('__NOT_COPIED__')")
-    click(ui, 'copyBtn')
+    announced_before = ui.js(ANNOUNCED)
+    selected = ui.select_transcript()
+    ui.js("document.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}))")
     time.sleep(.4)
     after = ui.js("""({
       text: document.getElementById('status').textContent,
       isError: document.getElementById('status').classList.contains('error'),
       announced: """ + ANNOUNCED + """,
       toastShown: document.getElementById('toast').classList.contains('show'),
-      done: document.getElementById('copyBtn').classList.contains('did'),
+      markedControls: document.querySelectorAll('button.did').length,
     })""")
     copied = ui.js('navigator.clipboard.readText()')
-    ui.check('copying really wrote the transcript to the clipboard',
-             copied.startswith('Segment 1.'), copied[:40])
+    ui.check('selection copy wrote the exact transcript selection to the real clipboard',
+             bool(selected) and copied == selected, copied)
     ui.check('a copy does not overwrite the recognition status',
              after['text'] == failed, {'before': failed, **after})
     ui.check('and does not clear the recognition error',
              after['isError'] is True, after)
-    ui.check('the copy still acknowledges itself on its own control',
-             after['done'] is True and not after['toastShown'], after)
-    ui.check('and announces itself to assistive technology',
-             'copied' in after['announced'].lower(), after)
+    ui.check('with the toast off, selection copy has no visual acknowledgement',
+             after['markedControls'] == 0 and not after['toastShown'], after)
+    ui.check('with the toast off, selection copy makes no live-region announcement',
+             after['announced'] == announced_before, after)
 
-    # --- the same for Download, which shares the acknowledgement path -------
+    # Download still acknowledges the explicit action, independently of capture.
     ui.js("(() => { const l = document.getElementById('actionLog'); if (l) l.textContent = ''; })()")
-    click(ui, 'downloadBtn')
-    time.sleep(.6)
+    expected = ui.js('fixtureStore.toText()')
+    with tempfile.TemporaryDirectory(prefix='tabscribe-feedback-dl-') as directory:
+        written = ui.download_and_read(directory)
+    ui.check('the acknowledged download contains the entire transcript',
+             bool(expected) and written == expected, written)
     saved = ui.js("""({
       text: document.getElementById('status').textContent,
       isError: document.getElementById('status').classList.contains('error'),
@@ -111,7 +114,15 @@ def acknowledgement(ui):
       document.getElementById('status').textContent = 'Listening…';
       document.getElementById('status').classList.remove('error');
     })()""")
-    click(ui, 'copyBtn')
+    ui.js("navigator.clipboard.writeText('__TOAST_SENTINEL__')")
+    selected = ui.js("""(() => {
+      document.getElementById('transcript').focus({preventScroll: true});
+      const range = document.createRange();
+      range.selectNodeContents(document.querySelectorAll('.seg .txt')[1]);
+      getSelection().removeAllRanges(); getSelection().addRange(range);
+      document.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));
+      return getSelection().toString();
+    })()""")
     time.sleep(.4)
     quiet = ui.js("""({
       text: document.getElementById('status').textContent,
@@ -119,18 +130,17 @@ def acknowledgement(ui):
     })""")
     ui.check('with the toast on, the toast confirms and the status is left alone',
              quiet['toastShown'] is True and quiet['text'] == 'Listening…', quiet)
+    ui.check('the optional toast accompanies a real clipboard write',
+             bool(selected) and ui.js('navigator.clipboard.readText()') == selected)
 
-    # One action, one announcement. Both the toast and the log carried
-    # role="status" aria-live="polite", so with the toast at its default ON a
-    # single Copy queued two utterances. The toast is the sighted channel; the
-    # log is the announced one.
+    # The toast stays decorative; explicit actions have a separate live region.
     channels = ui.js("""(() => {
       const live = [...document.querySelectorAll('[aria-live], [role="status"], [role="alert"]')]
         .filter((e) => e.getAttribute('aria-hidden') !== 'true')
         .map((e) => e.id || e.className);
       return {live, toastHidden: document.getElementById('toast').getAttribute('aria-hidden')};
     })()""")
-    ui.check('only one region announces an action, so a copy is not read twice',
+    ui.check('the toast cannot duplicate the explicit-action live region',
              'toast' not in channels['live'] and 'actionLog' in channels['live'], channels)
 
 
@@ -144,8 +154,8 @@ def fallback_focus(ui):
     ui.chrome.send('Emulation.setFocusEmulationEnabled', session_id=ui.sid, enabled=True)
     # Force the real fallback: the modern API rejects exactly as it does from an
     # unfocused document, and execCommand actually performs the copy.
-    ui.js("navigator.clipboard.writeText = () => Promise.reject(new Error('not focused'))")
-    ui.js("navigator.clipboard.writeText('__NOT_COPIED__').catch(() => {})")
+    ui.js("navigator.clipboard.writeText('__FALLBACK_SENTINEL__')")
+    ui.js("window.__realWrite = navigator.clipboard.writeText.bind(navigator.clipboard); navigator.clipboard.writeText = () => Promise.reject(new Error('not focused'))")
 
     picked = ui.js("""(() => {
       document.getElementById('transcript').focus();
@@ -177,25 +187,32 @@ def fallback_focus(ui):
              landed['scratch'] == 0, landed)
 
     # A fallback that cannot copy must not strand focus either.
-    ui.js("""(() => {
+    failed_selection = ui.js("""(() => {
       window.__realExec = document.execCommand;
       document.execCommand = () => { throw new Error('denied'); };
       document.getElementById('transcript').focus();
+      const range = document.createRange();
+      range.selectNodeContents(document.querySelectorAll('.seg .txt')[1]);
+      getSelection().removeAllRanges(); getSelection().addRange(range);
+      return getSelection().toString();
     })()""")
-    click(ui, 'copyBtn')
+    ui.js("document.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}))")
     time.sleep(.5)
     refused = ui.js("""({
       focused: document.activeElement ? document.activeElement.id : '',
+      selection: getSelection().toString(),
       scratch: document.querySelectorAll('textarea').length,
-      isError: !document.getElementById('issues').hidden && document.getElementById('issues').innerText.includes('Copy failed'),
+      isError: !document.getElementById('issues').hidden && document.getElementById('issues').innerText.toLowerCase().includes('copy failed'),
     })""")
-    # A real pointer press focuses the button itself, so THAT is where focus
-    # must come back to. The defect being guarded is focus landing nowhere.
     ui.check('a failed copy still returns focus and cleans up',
-             refused['focused'] == 'copyBtn' and refused['scratch'] == 0, refused)
+             refused['focused'] == 'transcript' and refused['scratch'] == 0, refused)
+    ui.check('a failed copy preserves the passage for native Ctrl+C',
+             bool(failed_selection) and refused['selection'] == failed_selection, refused)
+    ui.check('a failed copy does not replace the prior real clipboard content',
+             ui.js('navigator.clipboard.readText()') == picked['text'])
     ui.check('and a failed copy is reported as an error',
              refused['isError'] is True, refused)
-    ui.js("document.execCommand = window.__realExec")
+    ui.js("document.execCommand = window.__realExec; navigator.clipboard.writeText = window.__realWrite")
 
 
 if __name__ == '__main__':

@@ -30,6 +30,8 @@ CASES += [
     ('ux-mic-permission', ['mic_permission_test.py'], {}),
     ('ux-mic-grant', ['mic_grant_test.py'], {}),
     ('first-load', ['first_load_test.py'], {}),
+    ('ux-capture-info', ['capture_info_test.py'], {}),
+    ('ux-capture-navigation', ['capture_navigation_test.py'], {}),
     ('ux-toolbar', ['toolbar_test.py'], {}),
     ('ux-bare-shell', ['bare_shell_test.py'], {}),
     ('ux-delete-control', ['delete_control_test.py'], {}),

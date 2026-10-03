@@ -4,13 +4,11 @@ The claim being tested is literal: every top control on a single row. Chrome's
 side panel is narrow and user-resizable, so this checks a range of widths rather
 than the one width a screenshot happens to use.
 
-This matters more since the row grew from four controls to eight (record, copy,
-download, clear screen, microphone, pop-out, preferences, delete). The four-button layout
-already needed icon-only controls to fit 300px, so seven is a real constraint and
-this gate is the thing that proves it rather than a screenshot at one width.
+The seven controls are Record, microphone, pop-out, preferences, Download,
+Clear screen, and Delete. The Copy toolbar button must be absent, not hidden.
 
-Rows are detected by offsetTop: buttons sharing a row share a top edge. Prints one
-line per width with the number of distinct rows.
+Rows are detected by vertical overlap. Prints one line per width with the number
+of distinct rows and checks target size and document overflow separately.
 
 Run:
     python3 -u measure_button_row.py
@@ -32,8 +30,7 @@ from pipe_chrome import PipeChrome  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXT = os.path.abspath(os.path.join(HERE, "..", "extension"))
 PROFILE = "/tmp/ts-btnrow"
-# 280 is the narrowest a Chrome side panel goes, and it is where the eighth
-# control first overflowed. The gate missed that because it started at 300.
+# Include the narrowest supported panel width, not only the default width.
 WIDTHS = [280, 300, 320, 360, 400, 430, 480]
 
 
@@ -44,8 +41,8 @@ def unpacked_extension_id(path):
 
 MEASURE_JS = """
 (() => {
-  const ids = ['recordBtn', 'copyBtn', 'downloadBtn', 'clearScreenBtn',
-               'micStatusBtn', 'popoutBtn', 'prefsBtn', 'clearBtn'];
+  const ids = ['recordBtn', 'micStatusBtn', 'popoutBtn', 'prefsBtn',
+               'downloadBtn', 'clearScreenBtn', 'clearBtn'];
   const out = [];
   for (const id of ids) {
     const e = document.getElementById(id);
@@ -73,6 +70,8 @@ MEASURE_JS = """
   }
   const container = document.querySelector('.controls');
   return { buttons: out, rows: rows.length,
+           copy_present: !!document.getElementById('copyBtn'),
+           nested_controls: ids.filter(id => document.getElementById(id)?.parentElement !== container),
            // A control that is not in the DOM must FAIL this gate, not be
            // quietly skipped: silently dropping it would let the row "fit"
            // precisely because a button went missing.
@@ -124,6 +123,13 @@ def main():
 
         worst = max(m["rows"] for m in results.values())
         print(f"\nmax rows across {WIDTHS}: {worst}", flush=True)
+        if any(m['copy_present'] for m in results.values()):
+            print('UNEXPECTED CONTROL: copyBtn must be removed, not hidden', flush=True)
+            return 1
+        nested = sorted({bid for m in results.values() for bid in m['nested_controls']})
+        if nested:
+            print(f'CONTROLS NOT DIRECT TOOLBAR CHILDREN: {nested}', flush=True)
+            return 1
         # Any control absent from the DOM is a failure, not a pass with a
         # shorter row. Without this the gate would report "fits" for a layout
         # that fits only because a button disappeared.

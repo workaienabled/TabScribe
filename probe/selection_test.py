@@ -6,7 +6,7 @@ the user's selection with it.
 
 This test selects part of the transcript mid-recognition, lets the transcript keep
 growing, and then checks that the selection is still there and still says the same
-thing. It also checks that Copy copies the selection rather than the whole thing.
+thing. It also checks selection-to-copy and native Ctrl+C against the real clipboard.
 
 Run against the current extension:
     python3 -u selection_test.py
@@ -29,6 +29,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pipe_chrome import PipeChrome  # noqa: E402
 from toolbar_click import click_toolbar_icon  # noqa: E402
+from ux_test import native_copy, select_transcript  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXT = os.path.abspath(os.path.join(HERE, "..", "extension"))
@@ -300,17 +301,18 @@ def main():
         checks.add("selection still covers the same text", after["text"] == original,
                    f"was {original!r}, now {after['text']!r}")
 
-        # Copy must honour the selection.
+        # A completed selection gesture must copy the passage that survived updates.
         chrome.send("Browser.grantPermissions",
                     permissions=["clipboardReadWrite", "clipboardSanitizedWrite"])
         chrome.send("Target.activateTarget", targetId=panel["targetId"])
         chrome.send("Emulation.setFocusEmulationEnabled", session_id=panel_sid, enabled=True)
         time.sleep(0.3)
-        chrome.evaluate(panel_sid, "document.getElementById('copyBtn').click()", await_promise=False)
+        chrome.evaluate(panel_sid, "document.getElementById('transcript').focus({preventScroll:true}); navigator.clipboard.writeText('__SELECTION_SENTINEL__')")
+        chrome.evaluate(panel_sid, "document.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}))", await_promise=False)
         time.sleep(1.0)
         clip = (chrome.evaluate(panel_sid, "navigator.clipboard.readText()") or "").strip()
         print(f"\n=== CLIPBOARD ===\n  {clip!r}", flush=True)
-        checks.add("Copy copies the selection, not the whole transcript",
+        checks.add("selection-to-copy writes the selected passage, not the whole transcript",
                    clip == original.strip(), f"{len(clip)} chars vs selection {len(original.strip())}")
 
         whole = chrome.evaluate(panel_sid, "String([...document.querySelectorAll('#transcript .seg')].map(e => e.innerText).join(' ').split(/[^A-Za-z0-9'%:.-]+/).filter(Boolean).length) + ' words'",
@@ -319,15 +321,20 @@ def main():
                    len(clip.split()) < int(re.match(r"\d+", whole).group()),
                    f"{len(clip.split())} words vs {whole}")
 
-        # With nothing selected, Copy falls back to the whole transcript.
+        manual = native_copy(chrome, panel_sid, panel['targetId'])
+        checks.add('native Ctrl+C copies the same passage after live updates',
+                   manual == original, repr(manual))
+        checks.add('native Ctrl+C leaves the live selection intact',
+                   chrome.evaluate(panel_sid, 'getSelection().toString()') == original)
+
+        # The whole transcript can still be copied by selecting all real speech.
         chrome.evaluate(panel_sid, "window.getSelection().removeAllRanges()", await_promise=False)
         time.sleep(0.5)
-        chrome.evaluate(panel_sid, f"navigator.clipboard.writeText('__sentinel__')")
-        chrome.evaluate(panel_sid, "document.getElementById('copyBtn').click()", await_promise=False)
-        time.sleep(1.0)
-        clip_all = (chrome.evaluate(panel_sid, "navigator.clipboard.readText()") or "").strip()
-        checks.add("Copy with no selection still copies everything",
-                   len(clip_all.split()) > len(clip.split()) and clip_all != "__sentinel__",
+        selected_all = select_transcript(chrome, panel_sid)
+        clip_all = native_copy(chrome, panel_sid, panel['targetId'])
+        checks.add("selecting all speech and native Ctrl+C copy the complete visible transcript",
+                   bool(selected_all) and clip_all == selected_all
+                   and len(clip_all.split()) > len(clip.split()),
                    f"{len(clip_all.split())} words")
     finally:
         with open(os.path.join(HERE, "selection_result.json"), "w") as f:

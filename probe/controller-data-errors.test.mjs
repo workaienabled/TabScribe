@@ -37,7 +37,7 @@ function element() {
 }
 
 function dataController({ meeting = '', microphone = '', includeMic = true, savedText = '', extra = {} } = {}) {
-  const el = Object.fromEntries(['download', 'copy', 'clear', 'transcript', 'empty',
+  const el = Object.fromEntries(['download', 'clear', 'transcript', 'empty',
     'timestamps', 'includeMic', 'prefsPanel', 'undoBar', 'undoLabel', 'jumpLatest',
     'hiddenNotice', 'hiddenCount'].map(name => [name, element()]));
   el.includeMic.checked = includeMic;
@@ -237,64 +237,93 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-function clipboardController(firstWrite) {
+function clipboardController(firstWrite, { laterFallback = false, fallbackFails = false } = {}) {
   let clipboard = 'poisoned clipboard', selected = 'Older passage A', scratch = null;
-  const actions = [], issues = new Map(), writes = [], scratchValues = [];
-  const selection = { rangeCount: 0, removeAllRanges() {}, addRange() {} };
-  const h = controller(['writeClipboard', 'copy', 'autoCopySelection'], {
-    el: { copy: element(), timestamps: element(), selectToCopy: { checked: true } },
-    transcriber: null, lastAutoCopied: '',
+  const actions = [], issues = new Map(), writes = [], scratchValues = [], timers = [];
+  const selection = {
+    get rangeCount() { return selected ? 1 : 0; },
+    getRangeAt: () => ({ cloneRange: () => ({ text: selected }) }),
+    removeAllRanges() { selected = ''; },
+    addRange(range) { selected = range.text; },
+  };
+  const focused = { id: 'transcript', isConnected: true,
+    focus() { document.activeElement = focused; } };
+  const document = Object.assign(new EventTarget(), {
+    body: { appendChild() {} }, activeElement: focused,
+    createElement(tag) {
+      assert.equal(tag, 'textarea');
+      return { value: '', style: {},
+        select() {
+          scratch = this; scratchValues.push(this.value);
+          document.activeElement = this; selected = '';
+        },
+        remove() { scratch = null; document.activeElement = null; },
+      };
+    },
+    execCommand(command) {
+      assert.equal(command, 'copy');
+      assert.ok(scratch, 'fallback copies the selected textarea, not a claimed success');
+      if (fallbackFails) throw new Error('fallback denied');
+      clipboard = scratch.value;
+      return true;
+    },
+  });
+  const h = controller(['writeClipboard', 'autoCopySelection'], {
+    el: { selectToCopy: { checked: true } },
+    lastAutoCopied: '',
     transcriptSelection: () => ({ toString: () => selected }),
     navigator: { clipboard: { writeText(text) {
       writes.push(text);
       if (writes.length === 1) return firstWrite(text, value => { clipboard = value; });
+      if (laterFallback) return Promise.reject(new Error('latest clipboard write denied'));
       clipboard = text;
       return Promise.resolve();
     } } },
     window: { getSelection: () => selection },
-    document: {
-      body: { appendChild() {} }, activeElement: null,
-      createElement(tag) {
-        assert.equal(tag, 'textarea');
-        return { value: '', style: {},
-          select() { scratch = this; scratchValues.push(this.value); },
-          remove() { scratch = null; },
-        };
-      },
-      execCommand(command) {
-        assert.equal(command, 'copy');
-        assert.ok(scratch, 'fallback copies the selected textarea, not a claimed success');
-        clipboard = scratch.value;
-        return true;
-      },
-    },
-    confirmAction: (...args) => actions.push(args),
+    document, setTimeout: fn => timers.push(fn),
     showToast: text => actions.push([text]),
     showIssue(key, message) { if (message) issues.set(key, message); else issues.delete(key); },
   }, source.match(/^let clipboardRequestId = .*;$/m)?.[0] || '');
+  const mouseup = source.match(/^document\.addEventListener\('mouseup',.*$/m);
+  assert.ok(mouseup, 'production mouseup listener exists');
+  vm.runInContext(mouseup[0], h);
   return { h, writes, actions, issues, scratchValues,
-    clipboard: () => clipboard, select: text => { selected = text; } };
+    clipboard: () => clipboard, select: text => { selected = text; },
+    selection: () => selected, focused: () => document.activeElement?.id, scratch: () => scratch,
+    mouseup() {
+      document.dispatchEvent(new Event('mouseup', { bubbles: true }));
+      assert.equal(timers.length, 1, 'mouseup schedules the real selection-copy handler');
+      return timers.shift()();
+    },
+  };
 }
 
-for (const first of ['copy', 'autoCopySelection']) {
-  for (const second of ['copy', 'autoCopySelection']) {
-    test(`late ${first} failure cannot overwrite newer ${second} clipboard bytes or feedback`, async () => {
+for (const olderOutcome of ['rejection', 'success acknowledgement']) {
+  for (const laterFallback of [false, true]) {
+    test(`late auto-copy ${olderOutcome} cannot overwrite newer selection bytes or feedback (fallback=${laterFallback})`, async () => {
       const pending = deferred();
-      const c = clipboardController(() => pending.promise);
-      const older = c.h[first]();
+      const c = clipboardController((text, commit) => {
+        if (olderOutcome === 'success acknowledgement') commit(text);
+        return pending.promise;
+      }, { laterFallback });
+      const older = c.mouseup();
       c.select('Latest passage B has distinct content');
-      await c.h[second]();
+      await c.mouseup();
       assert.equal(c.clipboard(), 'Latest passage B has distinct content');
       assert.equal(c.actions.length, 1);
       const latestFeedback = c.actions.slice();
-      pending.reject(new Error('old clipboard write denied'));
+      if (olderOutcome === 'rejection') pending.reject(new Error('old clipboard write denied'));
+      else pending.resolve();
       await older;
       assert.equal(c.clipboard(), 'Latest passage B has distinct content',
         'a stale scratch-textarea fallback must not replace the latest payload');
-      assert.deepEqual(c.scratchValues, []);
+      assert.deepEqual(c.scratchValues, laterFallback ? ['Latest passage B has distinct content'] : []);
       assert.deepEqual(c.actions, latestFeedback);
       assert.equal(c.issues.size, 0);
-      if (second === 'autoCopySelection') assert.equal(c.h.lastAutoCopied, 'Latest passage B has distinct content');
+      assert.equal(c.h.lastAutoCopied, 'Latest passage B has distinct content');
+      assert.equal(c.selection(), 'Latest passage B has distinct content');
+      assert.equal(c.focused(), 'transcript');
+      assert.equal(c.scratch(), null);
     });
   }
 }
@@ -302,9 +331,9 @@ for (const first of ['copy', 'autoCopySelection']) {
 test('late clipboard success acknowledgement cannot replace newer auto-copy feedback', async () => {
   const pending = deferred();
   const c = clipboardController((text, commit) => { commit(text); return pending.promise; });
-  const older = c.h.autoCopySelection();
+  const older = c.mouseup();
   c.select('Latest auto copy');
-  await c.h.autoCopySelection();
+  await c.mouseup();
   pending.resolve();
   await older;
   assert.equal(c.clipboard(), 'Latest auto copy');
@@ -315,11 +344,27 @@ test('late clipboard success acknowledgement cannot replace newer auto-copy feed
 test('latest failed clipboard API request still copies exact bytes through fallback', async () => {
   const c = clipboardController(() => Promise.reject(new Error('not focused')));
   c.select('Only requested passage');
-  await c.h.copy();
+  await c.mouseup();
   assert.equal(c.clipboard(), 'Only requested passage');
   assert.deepEqual(c.scratchValues, ['Only requested passage']);
   assert.equal(c.actions.length, 1);
   assert.equal(c.issues.size, 0);
+  assert.equal(c.selection(), 'Only requested passage');
+  assert.equal(c.focused(), 'transcript');
+  assert.equal(c.scratch(), null);
+});
+
+test('failed selection copy preserves focus, selection, and clipboard for a native retry', async () => {
+  const c = clipboardController(() => Promise.reject(new Error('not focused')), { fallbackFails: true });
+  c.select('Passage retained after failure');
+  await c.mouseup();
+  assert.equal(c.clipboard(), 'poisoned clipboard');
+  assert.equal(c.selection(), 'Passage retained after failure');
+  assert.equal(c.focused(), 'transcript');
+  assert.equal(c.scratch(), null);
+  assert.equal(c.actions.length, 0);
+  assert.equal(c.h.lastAutoCopied, '');
+  assert.match(c.issues.get('copy'), /Ctrl\+C/);
 });
 
 test('Delete removes screen-hidden keys before recognition reuses them', () => {

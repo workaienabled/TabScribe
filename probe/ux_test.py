@@ -20,6 +20,48 @@ OUT = ROOT / 'artifacts' / 'uiux'
 OUT.mkdir(parents=True, exist_ok=True)
 
 
+def select_transcript(chrome, sid):
+    """Select the visible speech, excluding the empty-state hint and controls."""
+    return chrome.evaluate(sid, """(() => {
+      document.getElementById('transcript').focus({preventScroll: true});
+      const text = document.querySelectorAll('#transcript .seg .txt');
+      if (!text.length) throw new Error('No transcript segments to select');
+      const range = document.createRange();
+      range.setStart(text[0], 0);
+      range.setEnd(text[text.length - 1], text[text.length - 1].childNodes.length);
+      const selection = getSelection();
+      selection.removeAllRanges(); selection.addRange(range);
+      return selection.toString();
+    })()""")
+
+
+def native_copy(chrome, sid, tid):
+    """Send native Ctrl+C and read its real output after poisoning the clipboard."""
+    chrome.send('Target.activateTarget', targetId=tid)
+    chrome.send('Emulation.setFocusEmulationEnabled', session_id=sid, enabled=True)
+    chrome.evaluate(sid, "window.focus(); document.getElementById('transcript').focus({preventScroll: true})")
+    chrome.wait_for_js(sid, "document.hasFocus() && document.activeElement.id === 'transcript'")
+    sentinel = '__NATIVE_CTRL_C_SENTINEL__'
+    chrome.evaluate(sid, f'navigator.clipboard.writeText({json.dumps(sentinel)})')
+    assert chrome.evaluate(sid, 'navigator.clipboard.readText()') == sentinel
+    for kind, key, code, vk, modifiers in (
+        ('keyDown', 'Control', 'ControlLeft', 17, 2),
+        ('keyDown', 'c', 'KeyC', 67, 2),
+        ('keyUp', 'c', 'KeyC', 67, 2),
+        ('keyUp', 'Control', 'ControlLeft', 17, 0),
+    ):
+        chrome.send('Input.dispatchKeyEvent', session_id=sid, type=kind,
+                    key=key, code=code, windowsVirtualKeyCode=vk, modifiers=modifiers)
+    deadline = time.monotonic() + 3
+    copied = sentinel
+    while time.monotonic() < deadline:
+        copied = chrome.evaluate(sid, 'navigator.clipboard.readText()')
+        if copied != sentinel:
+            break
+        time.sleep(.05)
+    return copied
+
+
 class UI:
     def __init__(self):
         # Not TemporaryDirectory: Chrome keeps writing into the profile for a
@@ -35,6 +77,12 @@ class UI:
 
     def js(self, expr):
         return self.chrome.evaluate(self.sid, expr)
+
+    def select_transcript(self):
+        return select_transcript(self.chrome, self.sid)
+
+    def native_copy(self):
+        return native_copy(self.chrome, self.sid, self.tid)
 
     def check(self, name, ok, detail=None):
         item = dict(name=name, ok=bool(ok), detail=detail)
@@ -218,7 +266,8 @@ def shell(ui):
       prefsPos: getComputedStyle(document.getElementById('prefsPanel')).position,
       chrome: (() => { const t=document.getElementById('transcript').getBoundingClientRect(); return t.height/innerHeight; })(),
       focusable: document.querySelector('#transcript').tabIndex,
-      controls: ['copyBtn','downloadBtn','clearBtn'].map(id => document.getElementById(id).disabled),
+      controls: ['downloadBtn','clearScreenBtn','clearBtn'].map(id => document.getElementById(id).disabled),
+      copyAbsent: !document.getElementById('copyBtn'),
     }))()""")
     ui.check('recognition status is announced accessibly', info['liveStatus'] == 'status', info)
     ui.check('transcript uses Medium 15px type by default', info['readable'] == 15, info)
@@ -228,10 +277,11 @@ def shell(ui):
     ui.check('preferences sit in the document flow', info['prefsPos'] != 'absolute', info)
     ui.check('transcript can receive keyboard focus', info['focusable'] == 0)
     ui.check('empty transcript actions are disabled', all(info['controls']))
+    ui.check('the redundant Copy control is absent', info['copyAbsent'])
     for w in [280, 300, 320, 340, 360, 430, 640]:
         ui.size(w, 620)
         fit = ui.js("""(() => {
-          const rs = ['recordBtn','copyBtn','downloadBtn','clearScreenBtn','micStatusBtn','popoutBtn','prefsBtn'].map(id => document.getElementById(id).getBoundingClientRect());
+          const rs = ['recordBtn','micStatusBtn','popoutBtn','prefsBtn','downloadBtn','clearScreenBtn','clearBtn'].map(id => document.getElementById(id).getBoundingClientRect());
           return {oneRow: Math.max(...rs.map(r=>r.top)) < Math.min(...rs.map(r=>r.bottom)),
             targets: rs.every(r=>r.height>=24 && r.width>=28),
             overflow: document.documentElement.scrollWidth > innerWidth};

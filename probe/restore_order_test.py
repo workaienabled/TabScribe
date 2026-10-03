@@ -32,15 +32,18 @@ def restore_order(ui):
              same['text'] == selected and same['same'] and same['connected'], same)
     # A subsequent recognizer update should still hold this selected row.
     ui.js("fixtureStore.update(90,'A new sentence after clearing the screen, with an ending.',true,90000);document.getElementById('tsToggle').dispatchEvent(new Event('change'))")
-    click(ui,'copyBtn')
-    copied = ui.js('navigator.clipboard.readText()')
-    ui.check('Copy still writes the exact selected passage after Show and an update', copied == selected and bool(selected), copied)
+    copied = ui.native_copy()
+    ui.check('native Ctrl+C writes the exact selected passage after Show and an update', copied == selected and bool(selected), copied)
+    ui.check('native Ctrl+C retains the selected node after Show',
+             ui.js('getSelection().anchorNode === window.selectedNode && getSelection().toString()') == selected)
     ui.js('getSelection().removeAllRanges()')
     ui.chrome.wait_for_js(ui.sid,"[...document.querySelectorAll('.seg .txt')].some(e=>e.textContent.endsWith('with an ending.'))")
-    ui.js("navigator.clipboard.writeText('__ORDER_SENTINEL__')")
-    click(ui,'copyBtn')
     full = ui.js('fixtureStore.toText()')
-    ui.check('Copy all follows the store chronology', ui.js('navigator.clipboard.readText()') == full)
+    selected_all = ui.select_transcript()
+    copied_all = ui.native_copy()
+    ui.check('selecting all speech and native Ctrl+C follow the store chronology',
+             bool(selected_all) and copied_all == selected_all
+             and ' '.join(copied_all.split()) == full, copied_all)
     with tempfile.TemporaryDirectory(prefix='tabscribe-order-dl-') as destination:
         written=ui.download_and_read(destination)
         ui.check('Download still contains all speech in store order', written == full and len(written)>100)
