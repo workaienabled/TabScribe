@@ -186,7 +186,6 @@ select { min-height: 28px; padding: 4px 6px; border: 1px solid var(--border); bo
 .seg { margin: 0 0 7px; white-space: pre-wrap; }
 .seg .ts { display: inline-block; color: var(--muted); font: 11px/1.45 ui-monospace, monospace; margin-right: 6px; font-variant-numeric: tabular-nums; }
 .transcript ::selection { background: var(--accent); color: var(--accent-fg); }
-.transcript.holding { box-shadow: inset 2px 0 var(--accent); }
 .empty { color: var(--muted); font-size: 12px; padding: 12px; margin: 4px 0;
   border: 1px solid var(--border); border-radius: 6px; background: var(--surface);
   white-space: normal; overflow-wrap: anywhere; max-width: 48ch; }

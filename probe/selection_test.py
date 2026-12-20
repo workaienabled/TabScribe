@@ -328,12 +328,20 @@ def main():
                    chrome.evaluate(panel_sid, 'getSelection().toString()') == original)
 
         # The whole transcript can still be copied by selecting all real speech.
+        # Speech keeps arriving while text is selected, and an update to the
+        # last line between selecting and Ctrl+C changes what is selected, so
+        # compare with the selection as the copy event saw it.
         chrome.evaluate(panel_sid, "window.getSelection().removeAllRanges()", await_promise=False)
         time.sleep(0.5)
         selected_all = select_transcript(chrome, panel_sid)
+        chrome.evaluate(panel_sid, """document.addEventListener('copy', () => {
+          window.copiedSelection = getSelection().toString();
+        }, {capture: true, once: true})""", await_promise=False)
         clip_all = native_copy(chrome, panel_sid, panel['targetId'])
+        at_copy = chrome.evaluate(panel_sid, "window.copiedSelection ?? null", await_promise=False)
+        first_words = ' '.join(selected_all.split()[:4])
         checks.add("selecting all speech and native Ctrl+C copy the complete visible transcript",
-                   bool(selected_all) and clip_all == selected_all
+                   bool(selected_all) and clip_all == at_copy and clip_all.startswith(first_words)
                    and len(clip_all.split()) > len(clip.split()),
                    f"{len(clip_all.split())} words")
     finally:

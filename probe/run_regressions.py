@@ -23,6 +23,7 @@ CASES += [
     ('ux-switch-label', ['switch_label_test.py'], {}),
     ('ux-focus', ['focus_test.py'], {}),
     ('ux-continuous-text', ['continuous_text_test.py'], {}),
+    ('ux-live-selection', ['live_selection_test.py'], {}),
     ('ux-robustness', ['robustness_test.py'], {}),
     ('ux-review', ['robustness_test.py', 'review'], {}),
     ('ux-mic', ['mic_test.py'], {}),

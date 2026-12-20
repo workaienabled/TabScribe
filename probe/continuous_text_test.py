@@ -124,9 +124,12 @@ def stable_selection(ui):
     time.sleep(.15)
     ui.check('held corrections appear when selection clears', ui.js("document.querySelectorAll('.seg .txt')[0].textContent.startsWith('A much longer') && document.querySelectorAll('.seg .txt')[1].textContent === 'Select this corrected live passage.'"))
 
-    # A pointer press precedes a non-collapsed selection. Incoming speech must
-    # not move the anchor in that gap, including when the first scrollbar appears.
+    # A pointer press precedes a non-collapsed selection. Speech keeps arriving
+    # in that gap, so a drag that starts later can reach the newest words.
     ui.js(f"fixtureStore.clear(); fixtureStore.update(0, 'Drag from here before the next update.', false, 0); {RENDER}")
+    # The reader is at the live end (an earlier Undo in this run left it at the top).
+    ui.js("(() => { const t = document.getElementById('transcript'); t.scrollTop = t.scrollHeight;"
+          " t.dispatchEvent(new Event('scroll')); })()")
     point = ui.js("""(() => {
       const r = document.querySelector('.seg .txt').getBoundingClientRect();
       return {x:r.x+2,y:r.y+r.height/2};
@@ -134,12 +137,18 @@ def stable_selection(ui):
     ui.chrome.send('Input.dispatchMouseEvent', session_id=ui.sid, type='mousePressed',
                    button='left', clickCount=1, **point)
     ui.check('native pointer press begins with a collapsed selection', ui.js('getSelection().isCollapsed'))
-    ui.js(f"fixtureStore.update(0, 'A corrected sentence that must wait for the drag to finish.', true, 0); fixtureStore.update(1, 'Incoming speech. '.repeat(150), true, 1000); {RENDER}")
-    ui.check('pointer-down holds revisions and scrolling before the drag selects text', ui.js("document.querySelector('.seg .txt').textContent === 'Drag from here before the next update.' && document.querySelectorAll('.seg').length === 1 && document.getElementById('transcript').scrollTop === 0"))
+    ui.js(f"fixtureStore.update(0, 'Drag from here before the next update arrives.', true, 0); fixtureStore.update(1, 'Incoming speech. '.repeat(150), true, 1000); {RENDER}")
+    pressed = ui.js("""(() => {
+      const t = document.getElementById('transcript');
+      return {first: document.querySelector('.seg .txt').textContent, rows: document.querySelectorAll('.seg').length,
+              atEnd: t.scrollHeight - t.scrollTop - t.clientHeight < 2};
+    })()""")
+    ui.check('a pointer press does not pause speech or following the live end',
+             pressed == {'first': 'Drag from here before the next update arrives.', 'rows': 2, 'atEnd': True}, pressed)
     ui.chrome.send('Input.dispatchMouseEvent', session_id=ui.sid, type='mouseReleased',
                    button='left', clickCount=1, **point)
     time.sleep(.15)
-    ui.check('releasing a click without selection flushes the latest speech', ui.js("document.querySelectorAll('.seg').length === 2 && document.querySelector('.seg .txt').textContent.startsWith('A corrected sentence')"))
+    ui.check('releasing a click without selection leaves the latest speech in place', ui.js("document.querySelectorAll('.seg').length === 2 && document.querySelector('.seg .txt').textContent.endsWith('arrives.')"))
 
 
 def back_to_live_applies_held(ui):
@@ -157,18 +166,21 @@ def back_to_live_applies_held(ui):
       t.scrollTop = 0;
     })()""")
     time.sleep(.2)
-    corrected = ('Select this last line now, corrected with many more words. ' * 4).strip()
-    ui.js(f"fixtureStore.update(14, {json.dumps(corrected)}, false, 14000); fixtureStore.update(15, 'Brand new speech after the selection.', true, 15000); {RENDER}")
-    held = ui.js("({selected: getSelection().toString(), row: document.querySelectorAll('.seg .txt')[14].textContent, jump: !document.getElementById('jumpLatestBtn').hidden})")
-    ui.check('a correction to the selected line is held while Back to live is offered',
-             held == {'selected': 'Select this', 'row': 'Select this last line now.', 'jump': True}, held)
+    # The line before the selection grows; that correction waits for the selection.
+    corrected = ('Settled sentence number 13, corrected with many more words. ' * 4).strip()
+    ui.js(f"fixtureStore.update(13, {json.dumps(corrected)}, true, 13000); fixtureStore.update(15, 'Brand new speech after the selection.', true, 15000); {RENDER}")
+    held = ui.js("({selected: getSelection().toString(), row: document.querySelectorAll('.seg .txt')[13].textContent, jump: !document.getElementById('jumpLatestBtn').hidden})")
+    ui.check('a correction before the selected line is held while Back to live is offered',
+             held == {'selected': 'Select this',
+                      'row': 'Settled sentence number 13 keeps the transcript long enough to scroll.',
+                      'jump': True}, held)
     ui.chrome.send('Browser.grantPermissions', permissions=['clipboardReadWrite', 'clipboardSanitizedWrite'])
     ui.js("navigator.clipboard.writeText('__BACK_TO_LIVE_SENTINEL__')")
     ui.js("document.getElementById('jumpLatestBtn').click()")
     time.sleep(.2)
     live = ui.js("""(() => {
       const t = document.getElementById('transcript'), rows = [...document.querySelectorAll('.seg .txt')];
-      return {atEnd: t.scrollHeight - t.scrollTop - t.clientHeight < 2, corrected: rows[14].textContent,
+      return {atEnd: t.scrollHeight - t.scrollTop - t.clientHeight < 2, corrected: rows[13].textContent,
         last: rows.at(-1).textContent, selection: getSelection().toString(),
         autoscroll: document.getElementById('autoscroll').checked};
     })()""")

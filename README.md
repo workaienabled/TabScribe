@@ -107,9 +107,12 @@ size: Very small (11px), Small (13px), Medium (15px, the default), Large (17px),
 and Very large (19px). Existing saved text-size choices are preserved on update.
 Speech retains its punctuation and line breaks, with white text in dark mode and
 dark text in light mode. Each recognition segment keeps its own line and spacing;
-incoming speech has the same color as finalized text. Corrections
-that would move a selected passage wait until the selection clears. Rendering
-also pauses during a pointer drag, while recognition and autosave continue.
+incoming speech has the same color as finalized text. Speech keeps arriving
+while you select, even with the mouse button held: press at the start of a
+sentence, wait for the speaker to finish, then drag to its end. While the
+button is held, the view follows new speech without scrolling the start of
+your selection out of view. Corrections to lines before the selection wait
+until it clears.
 On Chrome 151 or later, native automatic punctuation is enabled for both meeting
 and microphone speech. Punctuation follows the speech engine's interpretation of
 the selected language; it is not guaranteed to be perfect. It uses the same

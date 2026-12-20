@@ -22,8 +22,11 @@
   dark mode and dark text in light mode. Preserve punctuation, embedded newlines,
   and the original line-by-line layout with spacing between recognition results.
   A consistent text color does not mean flattening the transcript into one paragraph.
-  Hold corrections that would move a selected passage, including while a pointer
-  drag is starting.
+  Keep speech arriving while text is selected, including while the mouse button is
+  still held, so a user can press at the start of a sentence, wait for the speaker
+  to finish it, and drag to its end. Never move the start of the user's selection:
+  edit changed lines in place, keep that line in view while following new speech,
+  and hold corrections to earlier lines until the selection clears.
 - Enable native automatic punctuation when the browser supports it. Keep the
   recognition privacy setting unchanged, and do not add guessed punctuation or
   a separate cloud-processing step. Older browsers must still transcribe.

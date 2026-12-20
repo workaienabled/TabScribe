@@ -5,6 +5,9 @@
 - Pressing Stop while someone is speaking no longer cuts the last line down to
   its first few words. Chrome 159 answers that Stop with a shortened final
   result; the text already shown is now kept.
+- Keep the transcript updating while text is selected, including while the mouse
+  button is held, so a selection can be extended to the end of a sentence that is
+  still being spoken. The start of the selection stays where it was pressed.
 
 ## 1.0.2
 

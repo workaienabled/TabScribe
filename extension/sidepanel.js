@@ -12,11 +12,15 @@
  *   - each transcript segment owns one persistent DOM node, reused for its lifetime;
  *   - a node is touched only when its own text actually changed, which means
  *     finalised text is never mutated again;
- *   - selected text and text before it stay unchanged until the selection clears,
- *     so a correction cannot reflow the selected passage;
- *   - pointer-down holds rendering before a drag has created a selection.
+ *   - a changed line is edited word by word in place (text-edit.js), so a
+ *     selection that starts or ends inside it keeps its characters;
+ *   - speech keeps arriving while text is selected, even with the mouse button
+ *     still held, so a selection can be extended to the end of a sentence that
+ *     is still being spoken. Only corrections to lines before the selection
+ *     wait until it clears, because they would move the selected passage.
  */
 import { Transcriber, TranscriptStore, buildAudioGraph, formatClock } from './transcriber.js';
+import { applyText } from './text-edit.js';
 import * as prefs from './prefs.js';
 import { MicTranscriber, mergeTranscripts, MIC_MESSAGES, stopStream } from './mic.js';
 import { CaptureInfo } from './capture-info.js';
@@ -387,6 +391,30 @@ function selectionDependsOn(sel, node) {
   return false;
 }
 
+/** A row that ends before the selection starts: changing it moves the passage. */
+function rowBeforeSelection(sel, node) {
+  for (let i = 0; i < sel.rangeCount; i += 1) {
+    try {
+      const range = sel.getRangeAt(i);
+      if (!range.intersectsNode(node) && range.comparePoint(node, 0) === -1) return true;
+    } catch (e) { /* detached node */ }
+  }
+  return false;
+}
+
+/**
+ * A drag that extends forward, from where the button went down towards newer
+ * speech. Following the live end suits it; a backward drag would have the text
+ * scrolled out from under the pointer.
+ */
+function selectingForward(sel) {
+  try {
+    const start = document.createRange();
+    start.setStart(sel.anchorNode, sel.anchorOffset);
+    return start.comparePoint(sel.focusNode, sel.focusOffset) >= 0;
+  } catch (e) { return false; }
+}
+
 /* ---------------------------------------------------------------- rendering */
 
 // segment key -> { row, ts, textNode, text, isFinal, showTs }
@@ -399,7 +427,6 @@ let pointerSelecting = false;
 el.transcript.addEventListener('pointerdown', (event) => {
   if (event.button !== 0) return;
   pointerSelecting = true;
-  el.transcript.classList.add('holding');
 });
 function endSelectionGesture() {
   if (!pointerSelecting) return;
@@ -456,10 +483,11 @@ function makeRow(key, before = null) {
 }
 
 function applyRow(entry, seg, showTs) {
-  // Mutate the existing text node in place rather than reassigning textContent,
-  // which would replace the node and invalidate any range anchored in it.
+  // Edit the existing text node word by word. Reassigning textContent would
+  // replace the node, and reassigning its data would move every selection
+  // endpoint inside it to the start of the line.
   const text = seg.text.trim();
-  if (entry.textNode.data !== text) entry.textNode.data = text;
+  if (entry.textNode.data !== text) applyText(entry.textNode, text);
   entry.row.classList.toggle('interim', !seg.isFinal);
 
   if (showTs) {
@@ -632,12 +660,6 @@ async function restoreAutosave() {
 
 function render(store) {
   lastStore = store;
-  if (pointerSelecting) {
-    // Keep capture and recovery current while the user chooses the drag endpoint.
-    heldUpdates = true;
-    scheduleAutosave();
-    return;
-  }
   const sel = transcriptSelection();
   let deferred = 0;
   // Hidden keys filter the view only; Download still includes the whole store.
@@ -684,7 +706,8 @@ function render(store) {
       continue; // nothing changed: do not touch the DOM at all
     }
 
-    if (sel && selectionDependsOn(sel, entry.row)) {
+    // Lines the selection covers, and lines after it, update in place.
+    if (sel && rowBeforeSelection(sel, entry.row)) {
       deferred += 1; // held until the selection clears
       continue;
     }
@@ -692,19 +715,32 @@ function render(store) {
   }
 
   heldUpdates = deferred > 0;
-  el.transcript.classList.toggle('holding', !!sel);
 
-  // Autoscrolling while the user is dragging moves the text under the cursor.
-  if (el.autoscroll.checked && following && !sel) {
-    el.transcript.scrollTop = el.transcript.scrollHeight;
+  // Follow the live end, except when it would move text out from under the
+  // user: a settled selection, or a drag heading back into older speech. A
+  // forward drag with the button still held keeps following, so the end of
+  // the sentence being selected comes into view, but never past the point
+  // where the selection starts: that line stays on screen.
+  if (el.autoscroll.checked && following
+      && (!sel || (pointerSelecting && selectingForward(sel)))) {
+    // Following only ever scrolls towards the live end.
+    el.transcript.scrollTop = sel
+      ? Math.max(el.transcript.scrollTop, Math.min(el.transcript.scrollHeight, selectionStartTop(sel)))
+      : el.transcript.scrollHeight;
   }
   refreshJumpButton();
 }
 
+/** Scroll offset that puts the line where the selection starts at the top. */
+function selectionStartTop(sel) {
+  const row = sel.anchorNode?.parentElement?.closest('.seg');
+  if (!row) return el.transcript.scrollHeight;
+  const view = el.transcript.getBoundingClientRect();
+  return row.getBoundingClientRect().top - view.top + el.transcript.scrollTop - 8;
+}
+
 function refreshSelectionUi() {
-  const sel = transcriptSelection();
-  const selecting = !!sel;
-  el.transcript.classList.toggle('holding', selecting || pointerSelecting);
+  const selecting = !!transcriptSelection();
 
   // Selection gone: apply whatever was held back while it existed.
   if (!selecting && !pointerSelecting && heldUpdates && lastStore) render(lastStore);
