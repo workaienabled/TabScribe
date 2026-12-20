@@ -200,3 +200,50 @@ test('a retry callback already queued before a new Start cannot replace it', (t)
   h.transcriber.start(h.track); queued.fn();
   assert.equal(h.instances.length, 2);
 });
+
+const result = (transcript, isFinal) => Object.assign([{ transcript }], { isFinal });
+
+// Measured on Chrome 159 (on-device, en-US): stop() during speech is answered by
+// a final result holding only the start of the utterance in progress. The last
+// interim read 18 words; the final after stop() read "Welcome back to the podcast".
+test('a final after Stop that drops words does not shorten the line', async (t) => {
+  const h = harness(t);
+  h.transcriber.start(h.track);
+  const rec = h.instances[0];
+  rec.onstart();
+  const interim = 'Welcome back to the podcast Today! We are discussing distributed systems and the challenges of maintaining consistency across';
+  rec.stop = function () {
+    this.stops += 1;
+    this.onresult({ resultIndex: 0, results: [result('Welcome back to the podcast', true)] });
+    this.onend();
+  };
+  rec.onresult({ resultIndex: 0, results: [result(interim, false)] });
+  await h.transcriber.stop({ flushMs: 0 });
+  assert.equal(rec.stops, 1);
+  assert.equal(h.transcriber.store.toText(), interim);
+  assert.equal(h.transcriber.store.segments[0].isFinal, true);
+});
+
+test('a final after Stop that completes the line still replaces the interim', async (t) => {
+  const h = harness(t);
+  h.transcriber.start(h.track);
+  const rec = h.instances[0];
+  rec.onstart();
+  rec.stop = function () {
+    this.onresult({ resultIndex: 0, results: [result('We are discussing distributed systems today.', true)] });
+    this.onend();
+  };
+  rec.onresult({ resultIndex: 0, results: [result('we are discussing distributed', false)] });
+  await h.transcriber.stop({ flushMs: 0 });
+  assert.equal(h.transcriber.store.toText(), 'We are discussing distributed systems today.');
+});
+
+test('a shorter final before Stop is still authoritative', (t) => {
+  const h = harness(t);
+  h.transcriber.start(h.track);
+  const rec = h.instances[0];
+  rec.onstart();
+  rec.onresult({ resultIndex: 0, results: [result('so so we we agreed', false)] });
+  rec.onresult({ resultIndex: 0, results: [result('So we agreed.', true)] });
+  assert.equal(h.transcriber.store.toText(), 'So we agreed.');
+});

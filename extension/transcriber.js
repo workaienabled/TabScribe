@@ -21,6 +21,10 @@
  *    for as long as it is being captured.
  */
 
+function wordCount(text) {
+  return text.split(/\s+/).filter(Boolean).length;
+}
+
 /** Validate a full snapshot before a restore can mutate live transcript state. */
 function validateSnapshot(snapshot) {
   const invalid = () => { throw new TypeError('Invalid transcript snapshot.'); };
@@ -55,6 +59,11 @@ export class TranscriptStore {
    */
   newEpoch() {
     this.epoch += 1;
+  }
+
+  /** The text currently held for a result index of this epoch, or ''. */
+  textAt(index) {
+    return this.byKey.get(`${this.epoch}:${index}`)?.text ?? '';
   }
 
   update(index, text, isFinal, elapsedMs) {
@@ -405,7 +414,17 @@ export class Transcriber {
       for (let i = event.resultIndex; i < event.results.length; i += 1) {
         const result = event.results[i];
         if (result[0].transcript.trim()) heardSpeech = true;
-        this.store.update(i, result[0].transcript, result.isFinal, elapsed);
+        let text = result[0].transcript;
+        // Chrome 159's on-device recognizer answers stop() during speech with a
+        // final result that keeps only the start of the utterance in progress
+        // (an 18-word interim came back as its first 5 words). Such a final
+        // must not shorten text already shown; a final with at least as many
+        // words still replaces the interim, as it does before Stop.
+        if (result.isFinal && this.stopRequested === rec
+            && wordCount(text) < wordCount(this.store.textAt(i))) {
+          text = this.store.textAt(i);
+        }
+        this.store.update(i, text, result.isFinal, elapsed);
       }
       this._notify('onUpdate', this.store);
     };
@@ -536,6 +555,7 @@ export class Transcriber {
       await new Promise((r) => setTimeout(r, flushMs));
     }
     if (this.recognition !== rec) return;
+    this.stopRequested = rec;
     try {
       rec?.stop();
     } catch (e) { this._detach(rec, true); }

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Pressing Stop while someone is speaking no longer cuts the last line down to
+  its first few words. Chrome 159 answers that Stop with a shortened final
+  result; the text already shown is now kept.
+
 ## 1.0.2
 
 - Restore the original line-by-line transcript layout and spacing between speech
