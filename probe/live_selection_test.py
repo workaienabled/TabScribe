@@ -74,7 +74,9 @@ def clear_selection(ui):
 def setup(ui):
     ui.fixture(1)
     ui.capture_store()
-    ui.size(360, 420)
+    # Short enough that the rows arriving during the hold overflow the view, so
+    # following them would scroll the line where the press began out of sight.
+    ui.size(360, 340)
     ui.chrome.send('Browser.grantPermissions', permissions=['clipboardReadWrite', 'clipboardSanitizedWrite'])
     ui.chrome.send('Target.activateTarget', targetId=ui.tid)
     ui.chrome.send('Emulation.setFocusEmulationEnabled', session_id=ui.sid, enabled=True)

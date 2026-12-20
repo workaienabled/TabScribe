@@ -139,12 +139,13 @@ def stable_selection(ui):
     ui.check('native pointer press begins with a collapsed selection', ui.js('getSelection().isCollapsed'))
     ui.js(f"fixtureStore.update(0, 'Drag from here before the next update arrives.', true, 0); fixtureStore.update(1, 'Incoming speech. '.repeat(150), true, 1000); {RENDER}")
     pressed = ui.js("""(() => {
-      const t = document.getElementById('transcript');
+      const t = document.getElementById('transcript').getBoundingClientRect();
+      const first = document.querySelector('.seg').getBoundingClientRect();
       return {first: document.querySelector('.seg .txt').textContent, rows: document.querySelectorAll('.seg').length,
-              atEnd: t.scrollHeight - t.scrollTop - t.clientHeight < 2};
+              pressLineVisible: first.top >= t.top && first.top < t.bottom};
     })()""")
-    ui.check('a pointer press does not pause speech or following the live end',
-             pressed == {'first': 'Drag from here before the next update arrives.', 'rows': 2, 'atEnd': True}, pressed)
+    ui.check('a pointer press does not pause speech, and keeps the pressed line in view',
+             pressed == {'first': 'Drag from here before the next update arrives.', 'rows': 2, 'pressLineVisible': True}, pressed)
     ui.chrome.send('Input.dispatchMouseEvent', session_id=ui.sid, type='mouseReleased',
                    button='left', clickCount=1, **point)
     time.sleep(.15)

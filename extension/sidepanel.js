@@ -424,15 +424,23 @@ let heldUpdates = false;
 let following = true;
 let pointerSelecting = false;
 
+// The line a held press began on. Chrome reports the selection as empty after
+// the view scrolls under a held button, until the pointer moves again, so this
+// row, not getSelection(), marks where the user's passage starts.
+let pressRow = null;
+
 el.transcript.addEventListener('pointerdown', (event) => {
   if (event.button !== 0) return;
   pointerSelecting = true;
+  pressRow = event.target.closest?.('.seg') || null;
 });
 function endSelectionGesture() {
   if (!pointerSelecting) return;
   pointerSelecting = false;
+  pressRow = null;
   if (heldUpdates && lastStore) render(lastStore);
   refreshSelectionUi();
+  refreshJumpButton();
 }
 window.addEventListener('pointerup', endSelectionGesture);
 window.addEventListener('pointercancel', endSelectionGesture);
@@ -443,6 +451,10 @@ function nearLatest() {
 }
 
 function refreshJumpButton() {
+  // Showing the control shortens the transcript from the bottom. Under a held
+  // button that puts the pointer at the edge, and Chrome then auto-scrolls the
+  // drag past the line where the press began. It appears after the release.
+  if (pointerSelecting && el.jumpLatest.hidden) return;
   el.jumpLatest.hidden = !lastStore || lastStore.isEmpty() || nearLatest();
 }
 
@@ -717,24 +729,27 @@ function render(store) {
   heldUpdates = deferred > 0;
 
   // Follow the live end, except when it would move text out from under the
-  // user: a settled selection, or a drag heading back into older speech. A
-  // forward drag with the button still held keeps following, so the end of
-  // the sentence being selected comes into view, but never past the point
-  // where the selection starts: that line stays on screen.
-  if (el.autoscroll.checked && following
-      && (!sel || (pointerSelecting && selectingForward(sel)))) {
-    // Following only ever scrolls towards the live end.
-    el.transcript.scrollTop = sel
-      ? Math.max(el.transcript.scrollTop, Math.min(el.transcript.scrollHeight, selectionStartTop(sel)))
-      : el.transcript.scrollHeight;
+  // user: a settled selection, or a drag heading back into older speech. While
+  // the button is held and the drag is not heading back, following continues,
+  // so the end of the sentence being selected comes into view, but never past
+  // the line where the press began: that line stays on screen.
+  if (el.autoscroll.checked && following) {
+    if (pointerSelecting) {
+      if (!sel || selectingForward(sel)) {
+        const limit = pressRow?.isConnected ? rowScrollTop(pressRow) : el.transcript.scrollHeight;
+        // Following only ever scrolls towards the live end.
+        el.transcript.scrollTop = Math.max(el.transcript.scrollTop,
+          Math.min(el.transcript.scrollHeight, limit));
+      }
+    } else if (!sel) {
+      el.transcript.scrollTop = el.transcript.scrollHeight;
+    }
   }
   refreshJumpButton();
 }
 
-/** Scroll offset that puts the line where the selection starts at the top. */
-function selectionStartTop(sel) {
-  const row = sel.anchorNode?.parentElement?.closest('.seg');
-  if (!row) return el.transcript.scrollHeight;
+/** Scroll offset that puts a row at the top of the transcript view. */
+function rowScrollTop(row) {
   const view = el.transcript.getBoundingClientRect();
   return row.getBoundingClientRect().top - view.top + el.transcript.scrollTop - 8;
 }
