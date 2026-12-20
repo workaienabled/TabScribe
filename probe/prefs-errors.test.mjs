@@ -42,6 +42,33 @@ test('Medium is the default text size and all five sizes round-trip', async (t) 
   }
 });
 
+test('Dark is the default appearance', async (t) => {
+  const { prefs } = await fixture(t, { async get() { return {}; } });
+  assert.equal((await prefs.load()).theme, 'dark');
+});
+
+test('a stored System from before Dark became the default moves to Dark once', async (t) => {
+  let stored = { theme: 'system', fontSize: 17, includeMic: false };
+  const { prefs } = await fixture(t, {
+    async get() { return { prefs: structuredClone(stored) }; },
+    async set(value) { stored = structuredClone(value.prefs); },
+  });
+  const loaded = await prefs.load();
+  assert.equal(loaded.theme, 'dark');
+  assert.equal(loaded.fontSize, 17);
+  assert.equal(loaded.includeMic, false);
+  await prefs.set({ fontSize: 13 });
+  assert.equal(stored.theme, 'dark');
+  // A deliberate System, chosen after the change, is kept.
+  await prefs.set({ theme: 'system' });
+  assert.equal((await prefs.load()).theme, 'system');
+});
+
+test('a stored Light is not changed by the new default', async (t) => {
+  const { prefs } = await fixture(t, { async get() { return { prefs: { theme: 'light' } }; } });
+  assert.equal((await prefs.load()).theme, 'light');
+});
+
 test('writes settle in request order without delaying in-memory preference changes', async (t) => {
   const firstWrite = deferred();
   t.after(() => firstWrite.resolve());

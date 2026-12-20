@@ -1034,7 +1034,7 @@ async function retryModel() {
 /* ---------------------------------------------------------------- preferences */
 
 function applyReadingPrefs(p) {
-  el.theme.value = ['system', 'light', 'dark'].includes(p.theme) ? p.theme : 'system';
+  el.theme.value = ['system', 'light', 'dark'].includes(p.theme) ? p.theme : prefs.DEFAULTS.theme;
   el.fontSize.value = String(prefs.FONT_SIZES.includes(p.fontSize) ? p.fontSize : prefs.DEFAULTS.fontSize);
   document.documentElement.dataset.theme = el.theme.value;
   document.documentElement.style.setProperty('--reading-size', `${el.fontSize.value}px`);

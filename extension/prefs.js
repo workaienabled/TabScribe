@@ -38,7 +38,11 @@ export const DEFAULTS = {
   // Whether the preferences group is expanded. Remembered so the panel opens the
   // way it was left rather than snapping shut every time.
   prefsOpen: false,
-  theme: 'system',
+  // Dark by default: its near-black background is easier on the eye during a
+  // long meeting. System and Light remain choices.
+  theme: 'dark',
+  // 2 marks preferences saved since Dark became the default (see fromStored).
+  appearanceVersion: 2,
   fontSize: 15,
   // Transcribe the microphone into the SAVED file only. On by default: a meeting
   // transcript missing the user's own half is the surprising outcome. Chrome
@@ -74,6 +78,20 @@ function validated(patch) {
   return accepted;
 }
 
+/**
+ * Stored preferences merged over the defaults.
+ *
+ * System was the default appearance before Dark, and the panel saves every
+ * preference together, so a stored System without the appearanceVersion marker
+ * is that old default rather than a choice: it becomes Dark. Saving writes the
+ * marker, so System chosen afterwards is kept.
+ */
+function fromStored(raw) {
+  const values = { ...DEFAULTS, ...validated(raw) };
+  if (raw?.theme === 'system' && raw.appearanceVersion === undefined) values.theme = 'dark';
+  return values;
+}
+
 let cache = { ...DEFAULTS };
 let loaded = false;
 let writeQueue = Promise.resolve();
@@ -102,7 +120,7 @@ function reportError(operation, error) {
 export async function load() {
   try {
     const got = await chrome.storage.local.get(KEY);
-    cache = { ...DEFAULTS, ...validated(got?.[KEY]) };
+    cache = fromStored(got?.[KEY]);
     reportError('load', null);
   } catch (e) {
     // A failed read is not a pristine installation: a saved microphone opt-out
@@ -138,7 +156,7 @@ export async function set(patch) {
   if (errors.load !== null) {
     try {
       const got = await chrome.storage.local.get(KEY);
-      base = { ...DEFAULTS, ...validated(got?.[KEY]) };
+      base = fromStored(got?.[KEY]);
       cache = { ...base, ...changes };
       // Observers re-apply the recovered values to their controls.
       reportError('load', null);

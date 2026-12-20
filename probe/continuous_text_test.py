@@ -34,7 +34,7 @@ def continuous(ui):
       return {firstY:x.y, nextY:y.y, firstRight:x.right, nextX:y.x};
     })()""")
     ui.check('new speech retains a separate line with the original paragraph spacing',
-             position['nextY'] > position['firstY'] + 21.75 and position['nextX'] == 12, position)
+             position['nextY'] > position['firstY'] + 21.75 and position['nextX'] == 16, position)
     ui.js(f"fixtureStore.update(1, 'Live words.', true, 1000); {RENDER}")
     settled = ui.js("""(() => {
       const n = document.querySelectorAll('.seg .txt')[1].firstChild;

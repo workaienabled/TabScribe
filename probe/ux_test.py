@@ -308,7 +308,15 @@ def reading(ui):
     if not exists:
         return
     defaults = ui.js("({theme: document.getElementById('themeSel').value, size: document.getElementById('fontSizeSel').value})")
-    ui.check('system theme and Medium 15px are defaults', defaults == {'theme':'system', 'size':'15'}, defaults)
+    ui.check('Dark theme and Medium 15px are defaults', defaults == {'theme':'dark', 'size':'15'}, defaults)
+    palette = ui.js("""(() => {
+      const css = (e, p) => getComputedStyle(e)[p], t = document.getElementById('transcript');
+      return {background: css(document.body, 'backgroundColor'), text: css(t, 'color'),
+              side: [css(t, 'paddingLeft'), css(t, 'paddingRight')]};
+    })()""")
+    ui.check('the dark palette uses the softer near-black background, white text and 16px sides',
+             palette == {'background': 'rgb(14, 14, 19)', 'text': 'rgb(255, 255, 255)',
+                         'side': ['16px', '16px']}, palette)
     choices = ui.js("[...document.getElementById('fontSizeSel').options].map(o => [o.value, o.textContent])")
     ui.check('five named sizes surround Medium', choices == [
         ['11', 'Very small'], ['13', 'Small'], ['15', 'Medium'],
@@ -342,7 +350,7 @@ def reading(ui):
     ui.js("chrome.storage.local.set({prefs:{theme:'invalid', fontSize:9000, lang:'xx-XX', windowWidth:-5}})")
     ui.chrome.send('Page.reload', session_id=ui.sid)
     ui.chrome.wait_for_js(ui.sid, "document.getElementById('status').textContent.length > 0")
-    ui.check('invalid stored choices fall back safely', ui.js("document.getElementById('themeSel').value === 'system' && getComputedStyle(document.getElementById('transcript')).fontSize === '15px'"))
+    ui.check('invalid stored choices fall back safely', ui.js("document.getElementById('themeSel').value === 'dark' && getComputedStyle(document.getElementById('transcript')).fontSize === '15px'"))
     # Assert the validator itself, not only the rendered control: a select simply
     # ignores an unknown value, so the control alone would look correct even with
     # validation deleted entirely.
@@ -352,7 +360,7 @@ def reading(ui):
       return {lang: got.lang, theme: got.theme, size: got.fontSize, width: got.windowWidth};
     })()""", )
     ui.check('the validator rejects every invalid stored value, not just the visible ones',
-             rejected == {'lang': 'en-US', 'theme': 'system', 'size': 15, 'width': 460}, rejected)
+             rejected == {'lang': 'en-US', 'theme': 'dark', 'size': 15, 'width': 460}, rejected)
 
 
 def navigation(ui):

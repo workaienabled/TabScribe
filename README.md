@@ -102,9 +102,11 @@ accessible name; none carries its meaning in colour alone.
   until used, dismissed, replaced by another clear, or the view is closed.
 
 Preferences include spoken language, on-device mode, timestamps, auto-scroll,
-select-to-copy, copy toast, System/Light/Dark appearance, and transcript text
-size: Very small (11px), Small (13px), Medium (15px, the default), Large (17px),
-and Very large (19px). Existing saved text-size choices are preserved on update.
+select-to-copy, copy toast, System/Light/Dark appearance (Dark by default), and
+transcript text size: Very small (11px), Small (13px), Medium (15px, the default),
+Large (17px), and Very large (19px). Existing saved text-size choices are preserved
+on update. A saved System appearance from an earlier version, which was the old
+default, becomes Dark once; System chosen afterwards is kept.
 Speech retains its punctuation and line breaks, with white text in dark mode and
 dark text in light mode. Each recognition segment keeps its own line and spacing;
 incoming speech has the same color as finalized text. Speech keeps arriving

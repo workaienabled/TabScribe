@@ -7,20 +7,22 @@
   --danger: #c5221f; --ok: #188038; --transcript-fg: #1f1f1f;
   --reading-size: 15px;
 }
+/* Dark tones: a near-black, slightly blue background with matching fields and
+   borders, which is easier on the eye than mid-grey in a long meeting. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --bg: #202124; --surface: #292a2d; --raised: #3c4043;
-    --fg: #e8eaed; --muted: #9aa0a6; --border: #3c4043;
-    --accent: #8ab4f8; --accent-fg: #202124; --soft-accent: #394457;
+    --bg: #0e0e13; --surface: #13131a; --raised: #1e1e28;
+    --fg: #e8e8ef; --muted: #9a9aa8; --border: #262632;
+    --accent: #8ab4f8; --accent-fg: #0e0e13; --soft-accent: #1c2638;
     --danger: #f28b82; --ok: #81c995; --transcript-fg: #ffffff;
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #202124; --surface: #292a2d; --raised: #3c4043;
-  --fg: #e8eaed; --muted: #9aa0a6; --border: #3c4043;
-  --accent: #8ab4f8; --accent-fg: #202124; --soft-accent: #394457;
+  --bg: #0e0e13; --surface: #13131a; --raised: #1e1e28;
+  --fg: #e8e8ef; --muted: #9a9aa8; --border: #262632;
+  --accent: #8ab4f8; --accent-fg: #0e0e13; --soft-accent: #1c2638;
   --danger: #f28b82; --ok: #81c995; --transcript-fg: #ffffff;
 }
 * { box-sizing: border-box; }
@@ -49,7 +51,7 @@ button.danger:hover:not(:disabled) { color: var(--danger); border-color: var(--d
 .dot[data-state="error"] { background: var(--danger); }
 .dot[data-state="starting"], .dot[data-state="restarting"] { background: var(--accent); }
 
-.controls { display: flex; align-items: center; gap: 4px; padding: 8px 12px; flex: none; flex-wrap: nowrap; }
+.controls { display: flex; align-items: center; gap: 4px; padding: 8px 16px; flex: none; flex-wrap: nowrap; }
 .control-spacer { flex: 1 1 auto; min-width: 0; }
 
 /* Icon buttons are sized by their icon, not by text metrics, so they need an
@@ -122,7 +124,7 @@ button.mic-status[data-state="blocked"] .mic-slash { display: block; }
 /* flex: 0 1 auto, not none: body is overflow:hidden, so an optional panel that
    refuses to shrink pushes the footer — and with it Download — off-screen in a
    short window. These two already scroll internally, so they absorb the squeeze. */
-.prefs-panel { flex: 0 1 auto; padding: 4px 12px 10px; border-bottom: 1px solid var(--border); max-height: 40%; overflow-y: auto; overscroll-behavior: contain; }
+.prefs-panel { flex: 0 1 auto; padding: 4px 16px 10px; border-bottom: 1px solid var(--border); max-height: 40%; overflow-y: auto; overscroll-behavior: contain; }
 .prefs-group { min-width: 0; margin: 0; padding: 0; border: 0; }
 .prefs-group + .prefs-group { margin-top: 12px; }
 .prefs-group legend { padding: 0 0 7px; font-size: 11px; font-weight: 650; color: var(--fg); }
@@ -156,16 +158,16 @@ select { min-height: 28px; padding: 4px 6px; border: 1px solid var(--border); bo
 .field-hint { color: var(--muted); font-size: 11px; margin: 8px 0; }
 
 
-.cloud-warning { flex: none; margin: 0; padding: 5px 12px; background: var(--soft-accent);
+.cloud-warning { flex: none; margin: 0; padding: 5px 16px; background: var(--soft-accent);
   border-bottom: 1px solid var(--border); color: var(--danger);
   font-size: 11px; font-weight: 600; }
-.status { padding: 0 12px 8px; color: var(--muted); font-size: 11.5px; flex: none; overflow-wrap: anywhere; }
+.status { padding: 0 16px 8px; color: var(--muted); font-size: 11.5px; flex: none; overflow-wrap: anywhere; }
 .status.error { color: var(--danger); }
-.issues { flex: 0 1 auto; max-height: 30%; overflow-y: auto; padding: 0 12px; color: var(--danger); font-size: 11.5px; overflow-wrap: anywhere; }
+.issues { flex: 0 1 auto; max-height: 30%; overflow-y: auto; padding: 0 16px; color: var(--danger); font-size: 11.5px; overflow-wrap: anywhere; }
 .issues p { margin: 0 0 8px; }
 .status:empty { display: none; }
 
-.model-panel { margin: 0 12px 10px; padding: 10px 11px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; max-height: 45%; overflow-y: auto; flex: 0 1 auto; }
+.model-panel { margin: 0 16px 10px; padding: 10px 11px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; max-height: 45%; overflow-y: auto; flex: 0 1 auto; }
 .model-head { display: flex; gap: 7px; align-items: center; }
 .model-icon { color: var(--accent); }
 .model-head strong { font-size: 12.5px; }
@@ -181,7 +183,7 @@ select { min-height: 28px; padding: 4px 6px; border: 1px solid var(--border); bo
 .model-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .model-actions button { font-size: 11.5px; padding: 3px 9px; }
 
-.transcript { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; padding: 4px 12px 12px; scroll-behavior: auto; color: var(--transcript-fg); font-size: var(--reading-size); line-height: 1.45; user-select: text; overflow-wrap: anywhere; white-space: normal; }
+.transcript { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; padding: 4px 16px 12px; scroll-behavior: auto; color: var(--transcript-fg); font-size: var(--reading-size); line-height: 1.45; user-select: text; overflow-wrap: anywhere; white-space: normal; }
 .transcript:focus-visible { outline-offset: -3px; }
 .seg { margin: 0 0 7px; white-space: pre-wrap; }
 .seg .ts { display: inline-block; color: var(--muted); font: 11px/1.45 ui-monospace, monospace; margin-right: 6px; font-variant-numeric: tabular-nums; }
@@ -205,7 +207,7 @@ select { min-height: 28px; padding: 4px 6px; border: 1px solid var(--border); bo
 .confirm-bar {
   flex: none; order: 99;
   display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center;
-  padding: 8px 12px; font-size: 12px;
+  padding: 8px 16px; font-size: 12px;
   border-top: 2px solid var(--danger); background: var(--surface);
 }
 .confirm-bar #confirmText { flex: 1 1 100%; }
@@ -214,7 +216,7 @@ select { min-height: 28px; padding: 4px 6px; border: 1px solid var(--border); bo
 .confirm-delete { color: var(--danger); border-color: var(--danger); }
 .confirm-save { font-weight: 600; }
 
-.undo-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 12px; border-top: 1px solid var(--border); background: var(--soft-accent); font-size: 11px; }
+.undo-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 16px; border-top: 1px solid var(--border); background: var(--soft-accent); font-size: 11px; }
 .undo-bar span { margin-right: auto; min-width: 0; overflow-wrap: anywhere; }
 .undo-bar button { padding: 3px 9px; background: transparent; }
 #undoClearBtn { color: var(--accent); font-weight: 650; }
@@ -222,7 +224,7 @@ select { min-height: 28px; padding: 4px 6px; border: 1px solid var(--border); bo
 /* Cleared from view but still in the file. This has to be visible, or "cleared"
    and "deleted" look the same on screen and the download surprises people. */
 .hidden-notice { flex: none; display: flex; align-items: center; gap: 6px;
-  padding: 5px 12px; border-bottom: 1px solid var(--border);
+  padding: 5px 16px; border-bottom: 1px solid var(--border);
   background: var(--surface); color: var(--muted); font-size: 11px; }
 /* Not downloaded yet. The footer marker is gone, so the state rides on the
    control the user would actually press. */
@@ -236,8 +238,8 @@ button#downloadBtn.unsaved { color: var(--accent); border-color: var(--accent); 
    pressed confirms itself rather than overwriting the recognition status. */
 button.did { color: var(--ok); border-color: var(--ok); }
 button#downloadBtn.did.unsaved { color: var(--ok); border-color: var(--ok); }
-.jump-latest { flex: none; align-self: flex-end; margin: 0 12px 4px; padding: 2px 8px; min-height: 0; border: 0; background: transparent; color: var(--accent); font-size: 11px; }
-.toast { position: absolute; z-index: 8; left: 50%; bottom: 48px; transform: translateX(-50%); max-width: calc(100% - 24px); padding: 4px 12px; border-radius: 12px; background: var(--fg); color: var(--bg); font-size: 11.5px; pointer-events: none; opacity: 0; transition: opacity .12s ease-out; }
+.jump-latest { flex: none; align-self: flex-end; margin: 0 16px 4px; padding: 2px 8px; min-height: 0; border: 0; background: transparent; color: var(--accent); font-size: 11px; }
+.toast { position: absolute; z-index: 8; left: 50%; bottom: 48px; transform: translateX(-50%); max-width: calc(100% - 32px); padding: 4px 12px; border-radius: 12px; background: var(--fg); color: var(--bg); font-size: 11.5px; pointer-events: none; opacity: 0; transition: opacity .12s ease-out; }
 .toast.show { opacity: .92; }
 .feedback-stack:has(#confirmBar:not([hidden]), #undoBar:not([hidden])) .toast { bottom: calc(100% + 8px); }
 body { position: relative; }

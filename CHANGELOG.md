@@ -8,6 +8,10 @@
 - Keep the transcript updating while text is selected, including while the mouse
   button is held, so a selection can be extended to the end of a sentence that is
   still being spoken. The start of the selection stays where it was pressed.
+- Dark is the default appearance, in near-black tones that are easier on the eye,
+  with wider side margins. Transcript text size and line spacing are unchanged.
+  A saved System appearance, the previous default, becomes Dark once; Light and
+  System remain available.
 
 ## 1.0.2
 
