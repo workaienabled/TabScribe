@@ -844,12 +844,15 @@ async function beginSession() {
   if (session && session.endedAt === null) return;
   if (session) {
     // Record after Stop. The stopped session leaves the screen only once
-    // History holds it; otherwise this recording continues it, so text that
-    // exists only on screen is never cleared.
-    if (!historySaved) await saveSession();
-    if (!historySaved) {
-      session.endedAt = null;
-      return;
+    // History holds it; if the write fails, this recording continues it, so
+    // text that exists only on screen is never cleared. A final result that
+    // lands during the write is written next. A session without text has
+    // nothing to keep.
+    while (hasTranscriptText() && !historySaved) {
+      if (!(await saveSession())) {
+        session.endedAt = null;
+        return;
+      }
     }
     session = null;
     resetTranscript();

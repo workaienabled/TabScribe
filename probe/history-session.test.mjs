@@ -457,6 +457,43 @@ test('a late final that lands during the Stop write still reaches History before
   assert.equal(savedText(history, id), 'The budget is approved.');
 });
 
+test('Record after a Stop that heard nothing starts its own session and clock', async () => {
+  const { h, clock } = setup();
+  await h.beginSession();
+  const silent = h.session.id;
+  await h.endSession();
+  clock.now += 10 * 60_000;
+  await h.beginSession();
+  assert.notEqual(h.session.id, silent, 'a new session');
+  assert.equal(h.session.startedAt, clock.now, 'its clock starts at this Record');
+  assert.equal(h.session.endedAt, null);
+});
+
+test('a final that lands during the write on Record still starts a new session', async () => {
+  const { h, say, history } = setup();
+  await h.beginSession();
+  say('The budget is');
+  await h.endSession();
+  const id = h.session.id;
+  h.transcriber.store.update(0, 'The budget is approved.', true, 1000);
+  h.render(h.transcriber.store);
+  const realSave = history.save;
+  let release;
+  history.save = async (meta, data) => {
+    history.save = realSave;
+    await new Promise(resolve => { release = resolve; });
+    return realSave(meta, data);
+  };
+  const recording = h.beginSession(); // Record, while History has the late final pending
+  h.transcriber.store.update(1, 'Next item.', true, 2000); // lands during that write
+  h.render(h.transcriber.store);
+  release();
+  await recording;
+  assert.notEqual(h.session.id, id, 'a new session');
+  assert.equal(h.session.endedAt, null);
+  assert.equal(savedText(history, id), 'The budget is approved. Next item.');
+});
+
 test('an Undo that cannot put a stored session back keeps it for another try, and says so', async () => {
   const { h, el, history, issues } = setup();
   const stored = new TranscriptStore();

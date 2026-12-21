@@ -62,5 +62,7 @@ export function historyBindings(history = fakeHistory()) {
     history, session: null, historyTimer: null, historySaved: false, historyUndo: null,
     HISTORY_SAVE_MS: 30000, HISTORY_LATE_SAVE_MS: 1200, nodes: new Map(), arrival: new Map(), MIC_KEY: 'you:', screenHidden: new Set(), heldUpdates: false,
     following: true, refreshHistory: async () => {}, refreshSelectionUi() {},
+    // resetTranscript() drops a selection inside the cleared text; there is none here.
+    window: { getSelection: () => null },
   };
 }
