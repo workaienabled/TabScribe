@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pipe_chrome import PipeChrome  # noqa: E402
 from toolbar_click import click_toolbar_icon  # noqa: E402
 from e2e_full import pin_extension  # noqa: E402
+from ux_test import HISTORY_FIRST  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'artifacts' / 'uiux'
@@ -225,16 +226,16 @@ def main():
               segs: document.querySelectorAll('.seg').length,
               text: document.getElementById('transcript').innerText.slice(0, 60),
               label: document.querySelector('.popout-label').textContent.trim(),
-              downloadEnabled: !document.getElementById('downloadBtn').disabled,
             })""", await_promise=False)
+            entry = chrome.evaluate(bsid, HISTORY_FIRST)
             checks.add('the transcript came back with it',
                        restored['segs'] == 1
                        and 'survive the switch' in restored['text'],
                        json.dumps(restored))
             checks.add('and the control offers Window again, so the switch is two-way',
                        restored['label'].lower() == 'window', json.dumps(restored))
-            checks.add('Download works immediately after switching back',
-                       restored['downloadEnabled'] is True, json.dumps(restored))
+            checks.add('History offers it for Download immediately after switching back, as one session',
+                       bool(entry) and entry['download'] and entry['count'] == 1, json.dumps(entry))
     finally:
         chrome.kill()
         if os.path.isdir(PROFILE):

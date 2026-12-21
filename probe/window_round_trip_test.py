@@ -21,7 +21,7 @@ import json
 import sys
 import time
 
-from ux_test import UI
+from ux_test import HISTORY_FIRST, UI
 
 
 def window_label_always_shows(ui):
@@ -120,17 +120,17 @@ def window_to_panel_round_trip(ui):
     after = ui.js("""({
       segs: document.querySelectorAll('.seg').length,
       text: document.getElementById('transcript').innerText.slice(0, 60),
-      downloadEnabled: !document.getElementById('downloadBtn').disabled,
       popout: !!document.getElementById('popoutBtn'),
       status: document.getElementById('status').textContent,
     })""")
+    entry = ui.js(HISTORY_FIRST)
     ui.check('the side panel continues the window\'s transcript',
              after['segs'] == before['segs'], {'before': before, 'after': after})
     ui.check('and it is the same text',
              after['text'].strip() == before['text'].strip(),
              {'before': before['text'], 'after': after['text']})
-    ui.check('Download works immediately in the panel',
-             after['downloadEnabled'] is True, after)
+    ui.check('History in the panel offers it for Download immediately, as one session',
+             bool(entry) and entry['download'] and entry['count'] == 1, entry)
     ui.check('the panel offers the Window control again, so the toggle is round trip',
              after['popout'] is True, after)
     ui.check('the panel says the transcript was carried over',

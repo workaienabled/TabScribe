@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { MIC_MESSAGES, MicTranscriber } from '../extension/mic.js';
-import { Transcriber } from '../extension/transcriber.js';
+import { Transcriber, TranscriptStore } from '../extension/transcriber.js';
+import { AUTOSAVE_FUNCTIONS, HISTORY_FUNCTIONS, historyBindings, recoveryCopyBindings } from './history-harness.mjs';
 
 const source = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
 // The production language-name table, so status text is checked against real names.
@@ -23,7 +24,7 @@ function controller(names, bindings) {
 function element() {
   const classes = new Set(), attributes = new Map();
   return {
-    textContent: '', disabled: false, hidden: false, dataset: {},
+    textContent: '', disabled: false, hidden: false, dataset: {}, style: {}, contains: () => false,
     setAttribute: (name, value) => attributes.set(name, value),
     getAttribute: name => attributes.get(name),
     replaceChildren(...children) { this.children = children; },
@@ -51,11 +52,13 @@ function recognitionController(t) {
   Object.defineProperty(globalThis, 'self', { configurable: true, value: { SpeechRecognition: Recognition } });
   t.after(() => previous ? Object.defineProperty(globalThis, 'self', previous) : delete globalThis.self);
   const el = Object.fromEntries(['record', 'lang', 'localOnly', 'status', 'downloadModel',
-    'retryModel', 'modelActions'].map(name => [name, element()]));
+    'retryModel', 'modelActions', 'transcript', 'empty', 'jumpLatest'].map(name => [name, element()]));
   el.localOnly.checked = true; el.lang.value = 'en-US';
   const track = { readyState: 'live' };
-  const h = controller(['downloadModelNow', 'start', 'stop', 'ensureTranscriber', 'fatalRecognitionMessage', 'setStatus', 'langName', 'listeningStatus'], {
-    el, Transcriber, AbortController, MODEL_LANG_NAMES, activeStart: null, stopInProgress: false,
+  const h = controller(['downloadModelNow', 'start', 'stop', 'ensureTranscriber', 'fatalRecognitionMessage', 'setStatus', 'langName', 'listeningStatus',
+    ...HISTORY_FUNCTIONS, ...AUTOSAVE_FUNCTIONS], {
+    ...historyBindings(), ...recoveryCopyBindings(), targetTitle: '', showIssue() {}, setTimeout, clearTimeout,
+    el, Transcriber, TranscriptStore, AbortController, MODEL_LANG_NAMES, activeStart: null, stopInProgress: false,
     modelDownload: null,
     modelPreviewVersion: 0, armed: true, micGranted: false, micBlocked: false,
     mic: null, transcriber: null, handedOff: false, handoffBlocked: false, switching: false,

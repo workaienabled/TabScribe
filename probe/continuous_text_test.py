@@ -99,7 +99,6 @@ def punctuation_and_lines(ui):
     with tempfile.TemporaryDirectory(prefix='tabscribe-punctuation-download-') as directory:
         downloaded = ui.download_and_read(directory)
         ui.check('download preserves every punctuation mark', downloaded == expected, downloaded)
-        ui.undo_clear()
     ui.shot('punctuation-and-lines-dark')
 
 

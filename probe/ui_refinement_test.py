@@ -66,8 +66,7 @@ def surface(ui):
                 boxes = shape['capture']['boxes'] + shape['bar']['boxes']
                 ui.check(f'{theme} {width}px active={active}: aligned targets in both rows, labelled switch, no overflow',
                          [r['id'] for r in shape['capture']['boxes']] == ['recordBtn', 'popoutBtn']
-                         and [r['id'] for r in shape['bar']['boxes']] == [
-                             'micStatusBtn', 'downloadBtn', 'clearScreenBtn', 'clearBtn']
+                         and [r['id'] for r in shape['bar']['boxes']] == ['micStatusBtn', 'clearScreenBtn']
                          and shape['capture']['centreSpread'] <= .5 and shape['bar']['centreSpread'] <= .25
                          and all(r['w'] >= 28 and r['h'] >= 28 and r['x'] >= 0 and r['right'] <= width for r in boxes)
                          and shape['labelWidth'] > 20 and not shape['overflow']

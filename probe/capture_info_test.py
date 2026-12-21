@@ -21,8 +21,8 @@ SOURCE = r"""
   };
   const send = chrome.runtime.sendMessage.bind(chrome.runtime);
   chrome.runtime.sendMessage = (msg, ...args) => {
-    if (msg?.type === 'GET_TARGET') return Promise.resolve({ok:true, tabId:77, title:sourceTab.title, workerVersion:4});
-    if (msg?.type === 'GET_STREAM_ID') return Promise.resolve({ok:true, tabId:77, title:sourceTab.title, streamId:'fixture', workerVersion:4});
+    if (msg?.type === 'GET_TARGET') return Promise.resolve({ok:true, tabId:77, title:sourceTab.title, workerVersion:window.PROTOCOL_VERSION});
+    if (msg?.type === 'GET_STREAM_ID') return Promise.resolve({ok:true, tabId:77, title:sourceTab.title, streamId:'fixture', workerVersion:window.PROTOCOL_VERSION});
     return send(msg, ...args);
   };
   navigator.mediaDevices.getUserMedia = async () => {
@@ -111,8 +111,11 @@ def run(ui):
     ui.js("document.getElementById('clearScreenBtn').click()")
     ui.check('cleared-from-view history is not mistaken for a missing transcript',
              not info(ui)['visible'] and ui.js("!document.getElementById('hiddenNotice').hidden"), info(ui))
+    # The session being recorded cannot be deleted: Stop, then delete it.
+    ui.js("document.getElementById('recordBtn').click()")
+    ui.chrome.wait_for_js(ui.sid, "/^Stopped/.test(document.getElementById('status').textContent)", timeout=15)
     ui.delete_transcript()
-    ui.check('deleting the transcript restores the source information', info(ui)['visible'], info(ui))
+    ui.check('deleting the session restores the source information', info(ui)['visible'], info(ui))
 
     for width in (280, 300, 360, 640):
         ui.size(width, 460)

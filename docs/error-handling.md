@@ -16,9 +16,9 @@ unexplained: updating Chrome and restarting it changed two variables.
 | Worker startup, toolbar action, window lifecycle | Contain rejected Chrome API calls. If no panel can open, use the existing toolbar badge/title to show the failure. Validate tab IDs. | `background-errors.test.mjs` |
 | View transfer | Stop and snapshot both channels. A claim reserves data; only the restoring document can acknowledge it. Do not close the source before acknowledgement. An uncertain view stays read-only until ownership is resolved; neither Stop, Window nor Sidebar can bypass that guard or stage its stale copy. Expired/failed transfers cannot be accepted late. `resume` follows what the user sees as recording, including a Start still preparing and the restart gap; the released document stops any scheduled restart and its download notice. A focus-only press from a handed-off panel that fails is reported as a failed focus, not as an unconfirmed transfer. A failed receiver replaces its waiting status with the paused state. | `background-errors.test.mjs`, `controller-errors.test.mjs`, `final-review-errors.test.mjs`, `transfer_errors_test.py`, `review_errors_test.py`, existing view-switch/live-switch suites |
 | Preferences | Validate values on both reads and writes. Keep in-memory choices on write failure and report that persistence failed. Serialize this document’s writes and clear each warning only after that operation recovers. If loading fails, keep the optional microphone off until the choice can be checked; the next write re-reads storage first so the fallback never overwrites the saved choice, and the controls are re-applied once the read recovers. | `prefs-errors.test.mjs`, `persistence_errors_test.py` |
-| Autosave and restore | Warn to download or select text and press Ctrl+C before closing when autosave fails. Validate snapshots before changing live stores. Do not overwrite unreadable recovery data. Preserve microphone-only text and remove stale visible rows after a replacement snapshot. A scheduled autosave is flushed on `pagehide`, so the last seconds before a close are not lost; restoring a copy never schedules a write of it, and a document with nothing scheduled writes nothing. | `snapshot-safety.test.mjs`, `final-review-errors.test.mjs`, `output_errors_test.py`, `persistence_errors_test.py` |
+| Autosave and restore | Warn to download from History or select text and press Ctrl+C before closing when autosave fails. Validate snapshots before changing live stores. Do not overwrite unreadable recovery data. Preserve microphone-only text and remove stale visible rows after a replacement snapshot. A scheduled autosave is flushed on `pagehide`, so the last seconds before a close are not lost; restoring a copy never schedules a write of it, and a document with nothing scheduled writes nothing. | `snapshot-safety.test.mjs`, `final-review-errors.test.mjs`, `output_errors_test.py`, `persistence_errors_test.py` |
 | Copy | Try the browser clipboard and legacy fallback; if both fail, show the manual-copy remedy without replacing the recognition message. A late failure cannot overwrite a newer copy. | `output_errors_test.py`, existing real-clipboard suites |
-| Download and Delete | A browser download request is not proof of a completed file. Download saves and clears in one press; because completion is unobservable, that delete is optimistic and Undo restores both channels until the view closes. The acknowledgement says the transcript was cleared and to check Chrome's downloads; it never claims the file is on disk. If microphone merging fails, meeting-only export remains available with an explicit omission warning and the transcript is KEPT, since clearing would destroy the half that never reached the file. Delete still asks whenever text is not on disk; "Download first" answers that question by saving and clearing. | `output_errors_test.py`, `delete_confirm_test.py`, `controller-data-errors.test.mjs`, real-file download suites |
+| History, Download and Delete | A browser download request is not proof of a completed file, so the acknowledgement says the download was requested and to check Chrome's downloads; Download clears nothing. If microphone merging fails, meeting-only export remains available with an explicit omission warning. A failed History write is reported and the session stays on screen; Record after a Stop whose write failed continues that session rather than clearing it. Delete acts at once and Undo restores both channels and the History entry until the view closes; an Undo that cannot write History stays available for another try, and the recovery copy follows the screen through a delete and its Undo. A History entry whose text is missing is reported instead of downloading nothing. | `history.test.mjs`, `history-session.test.mjs`, `controller-data-errors.test.mjs`, `history_test.py`, `output_errors_test.py`, real-file download suites |
 | Unexpected UI callback | Show a persistent warning without destroying text or claiming another operation failed. Keep the original exception in DevTools. | `output_errors_test.py` |
 
 Independent operation warnings are displayed as text in an accessible, scrollable
@@ -76,16 +76,13 @@ Fault-injection tests replace only browser/API boundaries and exercise productio
 controllers, stores and DOM. They are not evidence of speech accuracy. The real
 audio suites use known clean single-speaker scripts, not real meetings.
 
-No new permissions are added. Without `downloads` permission, TabScribe cannot
-observe a failed, cancelled or completed browser download. Download therefore
-clears the transcript optimistically and keeps the only recovery it can offer:
-an in-memory Undo, held until the view closes, plus feedback that says the text
-was cleared and the file is unverified. Verified automatic deletion — clearing
-only once Chrome reports the file complete — remains a separate permission
-decision.
+The only new permission is `unlimitedStorage`, for History. Without `downloads`
+permission, TabScribe cannot observe a failed, cancelled or completed browser
+download, so Download never deletes anything and its feedback says the file is
+unverified.
 
-Session storage survives a panel close, not a browser exit or extension reload.
-An abrupt process kill, disk failure or browser crash can prevent the last
-coalesced autosave. Download and verify important transcripts. Chrome-internal
-faults cannot all be induced deterministically; the tests verify the exposed API
+Session storage survives a panel close, not a browser exit or extension reload;
+History survives both. An abrupt process kill, disk failure or browser crash can
+prevent the last coalesced autosave and up to 30 seconds of History updates.
+Chrome-internal faults cannot all be induced deterministically; the tests verify the exposed API
 failure contracts and normal end-to-end paths, not every possible OS/browser fault.

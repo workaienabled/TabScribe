@@ -77,19 +77,17 @@ def acknowledgement(ui):
       text: document.getElementById('status').textContent,
       isError: document.getElementById('status').classList.contains('error'),
       announced: """ + ANNOUNCED + """,
-      done: document.getElementById('downloadBtn').classList.contains('did'),
+      done: !!document.querySelector('#historyList .history-download.did'),
     })""")
     ui.check('a download does not overwrite the recognition status',
              saved['text'] == failed and saved['isError'] is True, saved)
     ui.check('the download acknowledges itself and is announced',
              saved['done'] is True and 'download' in saved['announced'].lower(), saved)
 
-    # That download also cleared the transcript. Take it back: the failure below
-    # is about a download that breaks while building the file, which needs text
-    # to build from — against an empty panel it would report "nothing to
-    # download" and this check would pass for the wrong reason.
-    ui.undo_clear()
-    ui.check('Undo restores the transcript the download cleared',
+    # The failure below is about a download that breaks while building the
+    # file, which needs text to build from: against an empty panel it would
+    # report "nothing to download" and pass for the wrong reason.
+    ui.check('downloading leaves the transcript on screen',
              ui.js("document.querySelectorAll('.seg').length") == 3)
 
     # --- a real failure must still reach the status line --------------------
@@ -97,7 +95,8 @@ def acknowledgement(ui):
       window.__realCreate = URL.createObjectURL;
       URL.createObjectURL = () => { throw new Error('disk is full'); };
     })()""")
-    click(ui, 'downloadBtn')
+    ui.open_history()
+    ui.js("document.querySelector('#historyList .history-download').click()")
     time.sleep(.4)
     broke = ui.js("""({
       text: document.getElementById('issues').innerText,
@@ -106,6 +105,7 @@ def acknowledgement(ui):
     ui.check('a failed download reports independently of recognition status',
              broke['isError'] is True and 'could not save' in broke['text'].lower(), broke)
     ui.js("URL.createObjectURL = window.__realCreate")
+    ui.show_transcript()
 
     # --- with the toast ON, nothing changes about the status ---------------
     ui.js("""(() => {

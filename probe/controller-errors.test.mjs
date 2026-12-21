@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { MIC_MESSAGES, MicTranscriber } from '../extension/mic.js';
 import { Transcriber, TranscriptStore } from '../extension/transcriber.js';
+import { HISTORY_FUNCTIONS, historyBindings } from './history-harness.mjs';
 
 const source = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
 
@@ -24,7 +25,7 @@ function element() {
   const classes = new Set();
   const attributes = new Map();
   return {
-    textContent: '', disabled: false, hidden: false, dataset: {},
+    textContent: '', disabled: false, hidden: false, dataset: {}, style: {}, contains: () => false,
     setAttribute: (name, value) => attributes.set(name, value),
     getAttribute: name => attributes.get(name),
     replaceChildren(...children) { this.children = children; },
@@ -67,11 +68,14 @@ function savedTranscript(text = 'Recovered meeting speech') {
   ] }, micText: null, savedText: '', at: 1000 };
 }
 
+// The text on screen can be downloaded: it belongs to a session History lists.
+const downloadable = c => !!c.h.session && c.h.hasTranscriptText();
+
 function transferController({ respond, saved, extraFunctions = [], getUserMedia } = {}) {
   const messages = [], writes = [], timers = new Map();
   const storage = saved ? { liveTranscript: structuredClone(saved) } : {};
   const el = Object.fromEntries(['record', 'popout', 'status', 'issues', 'transcript',
-    'download', 'undoBar', 'includeMic', 'dot', 'captureHelp', 'recordLabel',
+    'empty', 'jumpLatest', 'undoBar', 'includeMic', 'dot', 'captureHelp', 'recordLabel',
     'liveBadge'].map(name => [name, element()]));
   const track = { readyState: 'live', addEventListener() {}, stop() { this.readyState = 'ended'; } };
   const stream = { getAudioTracks: () => [track], getTracks: () => [track] };
@@ -81,9 +85,10 @@ function transferController({ respond, saved, extraFunctions = [], getUserMedia 
     'claimHandoff', 'reclaimAfterSwitch', 'restoreStoredTranscript', 'restoreAutosave',
     'flushAutosave', 'scheduleAutosave', 'ensureTranscriber', 'showIssue', 'setStatus',
     'setState', 'armCapture', 'armCaptureAttempt', 'teardown', 'workerRequest', 'setRecording',
-    'refreshLive',
+    'refreshLive', 'restoredStatus', ...HISTORY_FUNCTIONS,
     ...extraFunctions,
   ], {
+    ...historyBindings(),
     Transcriber, TranscriptStore, MicTranscriber, el, Date: Clock,
     IS_WINDOW: false, SWITCH_HANDOFF_WAIT_MS: 20000, workerStale: false,
     receiverId: 'c72a4f31-f093-4814-b65c-9a5800303a64',
@@ -120,7 +125,6 @@ function transferController({ respond, saved, extraFunctions = [], getUserMedia 
     // scheduling execute their actual controller implementations.
     render(store) {
       el.transcript.textContent = store.toText();
-      el.download.disabled = store.isEmpty();
       h.scheduleAutosave();
     },
   }, source.slice(source.indexOf("const AUTOSAVE_KEY ="), source.indexOf('function flushAutosave(')));
@@ -227,7 +231,7 @@ test('startup claim rejection displays the saved transcript without claiming cap
   } });
   await c.h.init();
   assert.equal(c.el.transcript.textContent, 'Earlier saved transcript');
-  assert.equal(c.el.download.disabled, false);
+  assert.equal(downloadable(c), true);
   assert.equal(c.el.record.disabled, true);
   assert.equal(c.messages.some(m => m.type === 'GET_STREAM_ID'), false);
   assert.equal(c.starts(), 0);
@@ -305,7 +309,7 @@ for (const type of ['OPEN_WINDOW', 'BACK_TO_PANEL']) {
     assert.equal(c.starts(), 0);
     assert.equal(c.h.handedOff, true);
     assert.equal(c.el.record.disabled, true);
-    assert.equal(c.el.download.disabled, false);
+    assert.equal(downloadable(c), true);
     assert.equal(c.el.transcript.textContent, 'Source transcript kept for download');
     assert.equal(await c.h.flushAutosave(), false);
     assert.equal(c.writes.some(w => w.liveTranscript), false);

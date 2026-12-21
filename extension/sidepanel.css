@@ -40,9 +40,6 @@ button.primary { font-weight: 500; background: var(--accent); color: var(--accen
    identical to the safe one until you are already over it is not a warning. */
 button.danger { color: var(--danger); }
 button.danger:hover:not(:disabled) { color: var(--danger); border-color: var(--danger); }
-/* The divider separates destructive Delete from the view-only Clear action. */
-.control-divider { width: 1px; height: 18px; margin: 0 3px;
-  background: var(--border); flex: none; }
 
 .dot { position: absolute; right: -3px; top: -3px; width: 9px; height: 9px;
   border: 2px solid var(--bg); border-radius: 50%; background: var(--muted);
@@ -60,11 +57,11 @@ button.icon-btn { display: inline-flex; align-items: center; justify-content: ce
   padding: 0; width: 28px; height: 28px; flex: none; }
 button.icon-btn svg { display: block; }
 /* Neutral actions recede; Record and meaningful states keep their emphasis. */
-:is(.controls, .bar-actions) > button { border-radius: 5px; }
-:is(.controls, .bar-actions) > button.icon-btn { background: transparent; }
-:is(.controls, .bar-actions) > button:where(.icon-btn:not(.unsaved):not(.mic-status)) { border-color: transparent; }
-:is(.controls, .bar-actions) > button.icon-btn:where(:hover:not(:disabled)) { background: var(--raised); border-color: var(--border); }
-:is(.controls, .bar-actions) > button.danger:hover:not(:disabled) { border-color: var(--danger); }
+:is(.controls, .bar-actions, .history-item) > button { border-radius: 5px; }
+:is(.controls, .bar-actions, .history-item) > button.icon-btn { background: transparent; }
+:is(.controls, .bar-actions, .history-item) > button:where(.icon-btn:not(.mic-status)) { border-color: transparent; }
+:is(.controls, .bar-actions, .history-item) > button.icon-btn:where(:hover:not(:disabled)) { background: var(--raised); border-color: var(--border); }
+:is(.controls, .bar-actions, .history-item) > button.danger:hover:not(:disabled) { border-color: var(--danger); }
 button.popout { display: inline-flex; align-items: center; justify-content: center;
   gap: 5px; padding: 5px 9px; height: 28px; flex: none;
   color: var(--accent); background: transparent; font-size: 11.5px; }
@@ -131,6 +128,15 @@ button.mic-status[data-state="blocked"] .mic-slash { display: block; }
 @media (max-width: 320px) {
   button.popout .popout-icon { display: none; }
 }
+
+/* History: one row per recorded session, newest first, scrolling on its own. */
+.history-view { overflow-y: auto; overscroll-behavior: contain; padding: 8px 16px 12px; }
+.history-note, .history-empty { margin: 0 0 8px; color: var(--muted); font-size: 11px; }
+.history-list { list-style: none; margin: 0; padding: 0; }
+.history-item { display: flex; align-items: center; gap: 4px; padding: 7px 0; border-bottom: 1px solid var(--border); }
+.history-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.history-title { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.history-when { font-size: 11px; color: var(--muted); }
 
 /* Settings fills its view and scrolls on its own in a short window. */
 .prefs-panel { padding: 10px 16px 12px; overflow-y: auto; overscroll-behavior: contain; }
@@ -220,22 +226,9 @@ select { min-height: 28px; padding: 4px 6px; border: 1px solid var(--border); bo
 /* Contextual feedback has no height when inactive. Anchor the toast above the
    actual bars, rather than guessing their heights as labels wrap. */
 .feedback-stack { position: relative; display: flex; flex-direction: column; flex: none; }
-/* The question stays in flow, never covering the transcript. */
-.confirm-bar {
-  flex: none; order: 99;
-  display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center;
-  padding: 8px 16px; font-size: 12px;
-  border-top: 2px solid var(--danger); background: var(--surface);
-}
-.confirm-bar #confirmText { flex: 1 1 100%; }
-.confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; min-width: 0; }
-.confirm-bar button { font-size: 11.5px; padding: 3px 10px; min-height: 28px; }
-.confirm-delete { color: var(--danger); border-color: var(--danger); }
-.confirm-save { font-weight: 600; }
-
 .undo-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 16px; border-top: 1px solid var(--border); background: var(--soft-accent); font-size: 11px; }
 .undo-bar span { margin-right: auto; min-width: 0; overflow-wrap: anywhere; }
-.undo-bar button { padding: 3px 9px; background: transparent; }
+.undo-bar button { padding: 3px 9px; min-height: 28px; background: transparent; }
 #undoClearBtn { color: var(--accent); font-weight: 650; }
 
 /* Cleared from view but still in the file. This has to be visible, or "cleared"
@@ -243,9 +236,6 @@ select { min-height: 28px; padding: 4px 6px; border: 1px solid var(--border); bo
 .hidden-notice { flex: none; display: flex; align-items: center; gap: 6px;
   padding: 5px 16px; border-bottom: 1px solid var(--border);
   background: var(--surface); color: var(--muted); font-size: 11px; }
-/* Not downloaded yet. The footer marker is gone, so the state rides on the
-   control the user would actually press. */
-button#downloadBtn.unsaved { color: var(--accent); border-color: var(--accent); }
 .link-btn { padding: 1px 6px; border: 0; background: transparent; color: var(--accent); font-size: 11px; }
 /* Announced, never drawn. Not `display: none`, which would remove it from the
    accessibility tree and silence the announcement entirely. */
@@ -254,10 +244,9 @@ button#downloadBtn.unsaved { color: var(--accent); border-color: var(--accent); 
 /* The quiet acknowledgement: when the toast is off, the control the user just
    pressed confirms itself rather than overwriting the recognition status. */
 button.did { color: var(--ok); border-color: var(--ok); }
-button#downloadBtn.did.unsaved { color: var(--ok); border-color: var(--ok); }
 .jump-latest { flex: none; align-self: flex-end; margin: 0 16px 4px; padding: 2px 8px; min-height: 0; border: 0; background: transparent; color: var(--accent); font-size: 11px; }
 .toast { position: absolute; z-index: 8; left: 50%; bottom: 48px; transform: translateX(-50%); max-width: calc(100% - 32px); padding: 4px 12px; border-radius: 12px; background: var(--fg); color: var(--bg); font-size: 11.5px; pointer-events: none; opacity: 0; transition: opacity .12s ease-out; }
 .toast.show { opacity: .92; }
-.feedback-stack:has(#confirmBar:not([hidden]), #undoBar:not([hidden])) .toast { bottom: calc(100% + 8px); }
+.feedback-stack:has(#undoBar:not([hidden])) .toast { bottom: calc(100% + 8px); }
 body { position: relative; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }

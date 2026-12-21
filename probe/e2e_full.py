@@ -280,7 +280,7 @@ def main():
         chrome.wait_for_js(panel_sid, "!!document.getElementById('recordBtn')", timeout=30)
 
         print("\n=== UI SURFACE ===", flush=True)
-        for ctrl in ["recordBtn", "micStatusBtn", "popoutBtn", "prefsBtn", "downloadBtn", "clearScreenBtn", "clearBtn", "langSel", "localOnly"]:
+        for ctrl in ["recordBtn", "micStatusBtn", "popoutBtn", "historyTab", "prefsBtn", "clearScreenBtn", "langSel", "localOnly"]:
             checks.add(f"control present: {ctrl}",
                        chrome.evaluate(panel_sid, f"!!document.getElementById('{ctrl}')", await_promise=False))
         checks.add('Copy toolbar button is removed rather than hidden',
@@ -550,10 +550,25 @@ def main():
                 "!document.getElementById('recordBtn').disabled && "
                 "!document.querySelector('#transcript .interim')", timeout=20)
             resumed = chrome.evaluate(panel_sid, "Array.from(document.querySelectorAll('#transcript .seg')).map(e => e.innerText.trim()).join(' ')") or ''
-            checks.add('Stop/Start retains the first transcript verbatim', resumed.startswith(transcript), resumed)
-            doubled = report(REFERENCE + ' ' + REFERENCE, resumed)
-            checks.add('Stop/Start appends the second known script', doubled['wer'] <= WER_THRESHOLD,
-                       f"WER={doubled['wer']:.3f} accuracy={doubled['accuracy_pct']}%")
+            # Each Stop ends a session. History keeps both, read here from its
+            # own storage rather than the screen.
+            sessions = chrome.evaluate(panel_sid, """(async () => {
+              const all = await chrome.storage.local.get(null);
+              return Object.keys(all).filter(k => k.startsWith('historyMeta:')).map(k => all[k])
+                .sort((a, b) => a.startedAt - b.startedAt)
+                .map(m => (all['historyText:' + m.id]?.snapshot?.segments || []).map(s => s.text).join(' '));
+            })()""") or []
+            first = ' '.join(sessions[0].split()) if sessions else ''
+            shown = ' '.join(transcript.split())
+            checks.add('Stop/Start keeps the first session verbatim in History',
+                       len(sessions) == 2 and first == shown,
+                       {'sessions': len(sessions), 'history_end': first[-80:], 'screen_end': shown[-80:]})
+            # The same audio plays again, so the new session repeats the script:
+            # one copy of it, not the first session's text followed by another.
+            second = report(REFERENCE, resumed)
+            checks.add('Record after Stop starts a new session holding only the second script',
+                       second['wer'] <= WER_THRESHOLD,
+                       f"WER={second['wer']:.3f} accuracy={second['accuracy_pct']}%")
 
         # Delete is only meaningful once the recognizer has finished flushing:
         # stop() sets aria-pressed false immediately, but the final sentence can
@@ -568,17 +583,17 @@ def main():
             if stable >= 3:
                 break
             time.sleep(0.4)
-        # Delete asks first when the transcript is not on disk. This check is
-        # about the delete itself, so answer the question when it appears.
-        chrome.evaluate(panel_sid, """(() => {
-          document.getElementById('clearBtn').click();
-          const bar = document.getElementById('confirmBar');
-          if (bar && !bar.hidden) document.getElementById('confirmDeleteBtn').click();
-        })()""", await_promise=False)
+        # Delete the session on screen from History, its first entry.
+        chrome.evaluate(panel_sid, "document.getElementById('historyTab').click()", await_promise=False)
+        chrome.wait_for_js(panel_sid, "!!document.querySelector('#historyList .history-delete')", timeout=10)
+        chrome.evaluate(panel_sid, "document.querySelector('#historyList .history-delete').click()",
+                        await_promise=False)
+        chrome.wait_for_js(panel_sid, "!document.getElementById('undoBar').hidden", timeout=10)
+        chrome.evaluate(panel_sid, "document.getElementById('transcriptTab').click()", await_promise=False)
         time.sleep(0.4)
         after = chrome.evaluate(panel_sid, "String([...document.querySelectorAll('#transcript .seg')].map(e => e.innerText).join(' ').split(/[^A-Za-z0-9'%:.-]+/).filter(Boolean).length) + ' words'",
                                 await_promise=False)
-        checks.add("Clear resets the transcript", after.startswith("0"), f"wordCount={after}")
+        checks.add("deleting the session from History empties the screen", after.startswith("0"), f"wordCount={after}")
 
         print("\n=== ACCURACY DETAIL ===", flush=True)
         print(json.dumps(scored, indent=2), flush=True)

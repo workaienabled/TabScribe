@@ -205,7 +205,9 @@ def mic_permission(ui):
     # --- the saved file is unaffected by a microphone failure ----------------
     with tempfile.TemporaryDirectory(prefix='tabscribe-micfail-download-') as directory:
         ui.chrome.send('Browser.setDownloadBehavior', behavior='allow', downloadPath=directory)
-        ui.js("document.getElementById('downloadBtn').click()")
+        # The session on screen is History's first entry.
+        ui.open_history()
+        ui.js("document.querySelector('#historyList .history-download').click()")
         deadline = time.monotonic() + 12
         saved = set()
         while time.monotonic() < deadline:
@@ -217,6 +219,7 @@ def mic_permission(ui):
         ui.check('Download still writes the whole meeting after a microphone failure',
                  text == baseline['text'].replace('\n', ' ').strip() or baseline['text'].startswith(text[:40]),
                  {'saved': text[:80], 'live': baseline['text'][:80]})
+        ui.show_transcript()
 
     # --- the option stays on, so one bad meeting does not disable it forever --
     ui.check('a microphone failure does not silently switch the option off',

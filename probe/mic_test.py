@@ -179,7 +179,10 @@ def mic_flow(ui):
     ui.check('enabling the option persists it', ui.js("document.getElementById('includeMic').checked"))
     with tempfile.TemporaryDirectory(prefix='tabscribe-mic-download-') as directory:
         ui.chrome.send('Browser.setDownloadBehavior', behavior='allow', downloadPath=directory)
-        ui.js("document.getElementById('downloadBtn').click()")
+        # The session on screen is History's first entry.
+        ui.js("document.getElementById('historyTab').click()")
+        ui.chrome.wait_for_js(ui.sid, "!!document.querySelector('#historyList .history-download')", timeout=10)
+        ui.js("document.querySelector('#historyList .history-download').click()")
         deadline = time.monotonic() + 12
         saved = set()
         while time.monotonic() < deadline:
@@ -191,6 +194,7 @@ def mic_flow(ui):
         ui.check('with the option on but nothing heard, the saved file is the meeting only',
                  text.strip() == 'Meeting line 1 about the release. Meeting line 2 about the release.',
                  {'files': len(saved), 'text': text[:90]})
+        ui.js("document.getElementById('transcriptTab').click()")
 
     # --- failure isolation ---------------------------------------------------
     failure = ui.js("""(async () => {

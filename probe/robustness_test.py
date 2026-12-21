@@ -69,15 +69,16 @@ def robustness(ui):
              bool(expected) and written == expected, written)
     downloaded = ui.js("""({
       announced: (document.getElementById('actionLog') || {}).textContent || '',
-      done: document.getElementById('downloadBtn').classList.contains('did'),
+      done: !!document.querySelector('#historyList .history-download.did'),
     })""")
     ui.check('Download acknowledges its request independently of the optional toast',
              'download' in downloaded['announced'].lower() and downloaded['done'],
              downloaded)
 
-    # Download cleared what it saved. Restore it, or the failure injected below
-    # would hit the empty-transcript path and prove nothing about a broken save.
-    ui.undo_clear()
+    # Downloading cleared nothing, so the failure injected below meets the same
+    # text rather than the empty-transcript path.
+    ui.check('downloading leaves the transcript on screen',
+             ui.js("fixtureStore.toText()") == expected)
 
     # --- a failed download must not be silent --------------------------------
     ui.js("""(() => {
@@ -85,7 +86,8 @@ def robustness(ui):
       URL.createObjectURL = () => { throw new Error('disk is full'); };
       document.getElementById('status').textContent = '';
     })()""")
-    click(ui, 'downloadBtn')
+    ui.open_history()
+    ui.js("document.querySelector('#historyList .history-download').click()")
     time.sleep(.4)
     failed = ui.js("""({
       text: document.getElementById('issues').innerText,
@@ -94,6 +96,7 @@ def robustness(ui):
     ui.check('a failed Download reports the failure instead of doing nothing',
              bool(failed['text'].strip()) and failed['isError'], failed)
     ui.js("URL.createObjectURL = window.__realCreate")
+    ui.show_transcript()
 
     # --- the quiet toast must not sit on top of the recovery bar -------------
     ui.js("""(() => {
@@ -156,14 +159,8 @@ def review(ui):
     # download text the live view no longer has.
     ui.fixture(3)
     ui.capture_store()
-    ui.js("""(() => {
-      document.getElementById('prefsBtn').click();
-      document.getElementById('clearBtn').click();
-      const bar = document.getElementById('confirmBar');
-      if (bar && !bar.hidden) document.getElementById('confirmDeleteBtn').click();
-    })()""")
-    time.sleep(.3)
-    ui.check('Clear offers Undo before the hand-off',
+    ui.delete_transcript()
+    ui.check('Delete offers Undo before the hand-off',
              ui.js("!document.getElementById('undoBar').hidden"))
     click(ui, 'popoutBtn')
     ui.chrome.wait_for_js(ui.sid, "document.getElementById('status').textContent.includes('Moved to')", timeout=20)
@@ -179,9 +176,9 @@ def review(ui):
     ui.check('a stored open-Preferences flag from an earlier version does not open Settings',
              opened == {'settings': False, 'transcript': True}, opened)
 
-    # Optional panels must never push the core Download control off-screen.
-    # Settings replaces the transcript view, so the model notice is the optional
-    # panel that can share it.
+    # Optional panels must never push the core controls off-screen: Record, and
+    # the History tab that leads to Download. Settings replaces the transcript
+    # view, so the model notice is the optional panel that can share it.
     ui.size(320, 380)
     ui.js("""(() => {
       document.getElementById('transcriptTab').click();
@@ -189,13 +186,12 @@ def review(ui):
     })()""")
     time.sleep(.3)
     fits = ui.js("""(() => {
-      const d = document.getElementById('downloadBtn').getBoundingClientRect();
-      const t = document.getElementById('transcript').getBoundingClientRect();
-      return {downloadBottom: d.bottom, downloadTop: d.top,
-              viewport: innerHeight, transcript: t.height};
+      const box = id => { const r = document.getElementById(id).getBoundingClientRect();
+        return {top: r.top, bottom: r.bottom}; };
+      return {record: box('recordBtn'), history: box('historyTab'), viewport: innerHeight};
     })()""")
-    ui.check('Download stays on screen with the model notice open in a short window',
-             fits['downloadBottom'] <= fits['viewport'] + 1 and fits['downloadTop'] >= 0,
+    ui.check('Record and the History tab stay on screen with the model notice open in a short window',
+             all(fits[k]['top'] >= 0 and fits[k]['bottom'] <= fits['viewport'] + 1 for k in ('record', 'history')),
              fits)
 
     # Failure messages must name controls that exist.
@@ -204,8 +200,7 @@ def review(ui):
       return {rows: rows.length,
               save: rows.some(row => /\\bSave\\b/.test(row.innerText + ' ' +
                 [...row.querySelectorAll('[aria-label]')]
-                  .map(e => e.getAttribute('aria-label')).join(' '))),
-              download: document.getElementById('downloadBtn').getAttribute('aria-label')};
+                  .map(e => e.getAttribute('aria-label')).join(' ')))};
     })()""")
     ui.check('no control is named Save', labels['rows'] == 2 and not labels['save'], labels)
 

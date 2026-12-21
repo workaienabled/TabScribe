@@ -11,7 +11,8 @@
 1. Open TabScribe on the current meeting tab and start live transcription.
 2. Read the incoming text without interrupting the meeting or losing a selection.
 3. Select a relevant passage, copy it, and paste it into the user's chosen AI chat.
-4. At the end, download the entire transcript as a text file.
+4. Each recording is saved in History, in the user's browser. Download a whole
+   session's transcript as a text file from there.
 
 ## Design decisions derived from that goal
 
@@ -30,25 +31,29 @@
 - Enable native automatic punctuation when the browser supports it. Keep the
   recognition privacy setting unchanged, and do not add guessed punctuation or
   a separate cloud-processing step. Older browsers must still transcribe.
-- Do not include Find, transcript search, a transcript library, or document-management
-  controls. Their absence is intentional, not a missing roadmap feature.
+- Do not include Find, transcript search, or document-management controls. Their
+  absence is intentional, not a missing roadmap feature. History, which the
+  founder asked for after this request, lists recorded sessions with Download and
+  Delete only; it is not a library with search, renaming or folders.
+- Keep History local. The founder: “I want the history to be local on the user's
+  browser”. Sessions stay in the browser profile's extension storage, are never
+  synced or uploaded, and are removed when TabScribe is uninstalled.
 - Do not add an embedded AI client, provider picker, API-key setup, automatic upload,
   or an “Ask AI” button unless the founder separately requests an integration.
 - Copying uses text selection, with default-on select-to-copy and native Ctrl+C;
-  there is no separate Copy button. Download always means the whole transcript,
-  even while a passage is selected.
-  Download also clears what it saved, so one press ends a meeting; because an
-  anchor click cannot prove the file reached disk, that clear is always backed by
-  Undo and its feedback says the text was cleared rather than claiming it is safe.
+  there is no separate Copy button. Download, in History, always means a whole
+  session's transcript, even while a passage is selected, and clears nothing.
+  Because an anchor click cannot prove the file reached disk, its feedback says the
+  download was requested rather than claiming the file is safe.
 - Keep default-on select-to-copy and the separate optional short “Copied” toast.
   Copy confirmation must not replace recognition status or flash the transcript.
 - Keep occasional settings in the Settings tab. Theme, reading size, language, and
   ergonomic preferences must not clutter the main view, and Settings replaces the
   transcript while open rather than squeezing it. Keep capture in one row above
   the tabs: Record/Stop, the source tab's title with a LIVE badge while listening,
-  and Window. Put Download, screen-only Clear, and Delete in the bar above the
-  transcript. Separate destructive Delete with a divider and retain confirmation
-  for new work and Undo.
+  and Window. Put screen-only Clear in the bar above the transcript. Download and
+  Delete live on each session in the History tab: Delete acts at once and is
+  backed by Undo, and the session being recorded cannot be deleted until Stop.
 - Before any transcript exists, show the source tab's title and site in a visible
   box, with independent capture-connection and audio-activity status. Audio activity
   does not prove that speech was detected. Include the close-TabScribe, reload-tab,

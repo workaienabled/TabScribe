@@ -1,15 +1,18 @@
-"""Does Clear dismiss the block that is currently being transcribed?
+"""Does Clear screen dismiss the block that is currently being transcribed?
 
-The bug: clearing the TranscriptStore does not touch the live SpeechRecognition
-session, which keeps its own results array. The next recognition event re-adds the
-in-flight segment at the same result index, so the block the user just dismissed
-reappears a fraction of a second later.
+The live SpeechRecognition session keeps its own results array, and the next
+recognition event re-sends the in-flight block at the same result index. Clear
+screen hides rows by that key, so the block must stay hidden while it finishes
+rather than reappear a fraction of a second later.
 
-This test clears while a block is actively filling, then checks three things:
+The session being recorded cannot be deleted (History offers Delete only after
+Stop), so Clear screen is the one way to empty the screen mid-meeting. This
+test clears while a block is actively filling, then checks that:
   - the panel empties;
   - the dismissed text does NOT come back;
-  - recognition still works afterwards (a Clear that silently kills transcription
-    would be a worse bug than the one being fixed).
+  - recognition still works afterwards;
+  - the cleared words stay in the session that History saves, since Clear
+    screen only changes the view.
 
 Run:
     python3 -u clear_test.py
@@ -204,13 +207,10 @@ def main():
         if len(filling) < 20:
             raise SystemExit(1)
 
-        # Clear WHILE that block is filling.
-        print("\n=== CLEAR (mid-utterance) ===", flush=True)
-        chrome.evaluate(panel_sid, """(() => {
-          document.getElementById('clearBtn').click();
-          const bar = document.getElementById('confirmBar');
-          if (bar && !bar.hidden) document.getElementById('confirmDeleteBtn').click();
-        })()""", await_promise=False)
+        # Clear the screen WHILE that block is filling.
+        print("\n=== CLEAR SCREEN (mid-utterance) ===", flush=True)
+        chrome.evaluate(panel_sid, "document.getElementById('clearScreenBtn').click()",
+                        await_promise=False)
         time.sleep(0.35)
 
         immediate = transcript_text(chrome, panel_sid)
@@ -268,15 +268,20 @@ def main():
                                await_promise=False):
                 break
             time.sleep(0.5)
-        chrome.evaluate(panel_sid, """(() => {
-          document.getElementById('clearBtn').click();
-          const bar = document.getElementById('confirmBar');
-          if (bar && !bar.hidden) document.getElementById('confirmDeleteBtn').click();
-        })()""", await_promise=False)
+        chrome.evaluate(panel_sid, "document.getElementById('clearScreenBtn').click()",
+                        await_promise=False)
         time.sleep(1.5)
         after_stop = transcript_text(chrome, panel_sid)
-        checks.add("Clear works with recognition stopped", after_stop == "",
+        checks.add("Clear screen works with recognition stopped", after_stop == "",
                    f"{len(after_stop)} chars")
+        # Stop saved the session to History; the cleared words are part of it.
+        saved = chrome.evaluate(panel_sid, """(async () => {
+          const all = await chrome.storage.local.get(null);
+          return Object.keys(all).filter(k => k.startsWith('historyText:'))
+            .map(k => (all[k].snapshot?.segments || []).map(s => s.text).join(' ')).join(' ');
+        })()""") or ""
+        checks.add("the cleared words stay in the session saved in History",
+                   bool(probe) and probe in saved, f"{len(saved)} chars saved")
     finally:
         with open(os.path.join(HERE, "clear_result.json"), "w") as f:
             json.dump({"checks": checks.items, "passed": checks.passed}, f, indent=2)

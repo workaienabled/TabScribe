@@ -58,7 +58,7 @@ BOOT = r"""
   chrome.runtime.sendMessage = (msg, ...args) => {
     msgCalls.push(msg?.type);
     if (fault.rejectType === msg?.type) return Promise.reject(new Error('Injected ' + msg.type + ' failure'));
-    if (fault.failType === msg?.type) return Promise.resolve({ok:false, error:'Injected ' + msg.type + ' failure', workerVersion:4, safeToResume:fault.safeToResume===true});
+    if (fault.failType === msg?.type) return Promise.resolve({ok:false, error:'Injected ' + msg.type + ' failure', workerVersion:window.PROTOCOL_VERSION, safeToResume:fault.safeToResume===true});
     if (msg?.type === 'GET_STREAM_ID') return Promise.resolve({ok:true, streamId:'fixture', tabId:1, title:'Fault test', workerVersion:window.PROTOCOL_VERSION});
     return send(msg, ...args);
   };

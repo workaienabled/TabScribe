@@ -1,9 +1,10 @@
 """The minimal toolbar groups capture controls before transcript actions.
 
 Copy has no toolbar control: selection and native Ctrl+C provide that action.
-Download, Clear screen, and Delete remain named icon-only controls; clearing the
-view must not remove speech from the downloaded file. Record and microphone
-state transitions and the unsaved marker are checked through the real controls.
+Clear screen, and Download and Delete on each History entry, remain named
+icon-only controls; clearing the view must not remove speech from the
+downloaded file. Record and microphone state transitions are checked through
+the real controls.
 
 Run with DISPLAY pointing at a private Xvfb.
 """
@@ -12,7 +13,7 @@ from pathlib import Path
 import sys
 import time
 
-from ux_test import UI
+from ux_test import HISTORY_FIRST, UI
 
 
 def assert_copy_button_removed():
@@ -104,12 +105,8 @@ def icon_actions(ui):
       };
       return {
         copyAbsent: !document.getElementById('copyBtn'),
-        downloadInRow: inRow('downloadBtn'),
         clearInRow: inRow('clearScreenBtn'),
-        deleteInRow: inRow('clearBtn'),
-        download: shape('downloadBtn'),
         clearScreen: shape('clearScreenBtn'),
-        delete: shape('clearBtn'),
         order: [...row.children].map(el => el.id || el.className),
         actionOrder: [...row.querySelector('.bar-actions').children].map(el => el.id
           || (el.classList.contains('control-spacer') ? 'spacer' : 'separator')),
@@ -119,19 +116,22 @@ def icon_actions(ui):
       };
     })()""")
     ui.check('Copy is removed, not hidden or moved elsewhere', top['copyAbsent'], top)
-    ui.check("Download, Clear screen, and Delete sit directly in the transcript bar's action group",
-             top['downloadInRow'] and top['clearInRow'] and top['deleteInRow']
-             and top['directButtons'], top)
+    ui.check("Clear screen sits directly in the transcript bar's action group",
+             top['clearInRow'] and top['directButtons'], top)
     ui.check('the capture row holds Record, the source tab and the view switch',
              top['captureOrder'] == ['recordBtn', 'source', 'popoutBtn'], top['captureOrder'])
-    ui.check('the transcript bar puts status first and separates Delete from Clear screen',
+    ui.check('the transcript bar puts status first, then the microphone and Clear screen; '
+             'Download and Delete live in History',
              top['order'] == ['status', 'bar-actions']
-             and top['actionOrder'] == ['micStatusBtn', 'downloadBtn', 'clearScreenBtn', 'separator', 'clearBtn'],
+             and top['actionOrder'] == ['micStatusBtn', 'clearScreenBtn'],
              [top['order'], top['actionOrder']])
     ui.check('the footer bar is gone entirely',
              top['footerGone'] is True, top['footerGone'])
-    for key in ('download', 'clearScreen', 'delete'):
-        shape = top[key]
+    check_icon_shapes(ui, {'clearScreen': top['clearScreen']})
+
+
+def check_icon_shapes(ui, shapes):
+    for key, shape in shapes.items():
         ui.check(f'{key} is icon-only',
                  shape.get('hasIcon') and shape.get('text') == '', shape)
         ui.check(f'{key} retains a 28px target',
@@ -141,6 +141,25 @@ def icon_actions(ui):
         ui.check(f'{key} still has an accessible name and a tooltip',
                  len(shape.get('name', '')) > 3 and len(shape.get('title', '')) > 3,
                  shape)
+
+
+def history_actions(ui):
+    """Download and Delete on a History entry keep the icon-button contract."""
+    ui.open_history()
+    shapes = ui.js("""(() => {
+      const item = document.querySelector('#historyList .history-item');
+      const shape = (selector) => {
+        const el = item.querySelector(selector);
+        if (!el) return {missing: true};
+        return {text: el.innerText.trim(), hasIcon: !!el.querySelector('svg'),
+                name: el.getAttribute('aria-label') || '', title: el.getAttribute('title') || '',
+                width: Math.round(el.getBoundingClientRect().width),
+                height: Math.round(el.getBoundingClientRect().height)};
+      };
+      return {download: shape('.history-download'), delete: shape('.history-delete')};
+    })()""")
+    ui.show_transcript()
+    check_icon_shapes(ui, shapes)
 
 
 def clear_screen(ui, download_dir):
@@ -156,7 +175,7 @@ def clear_screen(ui, download_dir):
     if not (present['clear'] and present['notice'] and present['show']):
         for name in ('clearing the screen empties the visible transcript',
                      'a notice says the text is still in the download',
-                     'Download stays available after clearing the screen',
+                     'History still offers Download after clearing the screen',
                      'the downloaded file still holds every cleared line',
                      'the cleared text can be brought back to the screen'):
             ui.check(name, False, present)
@@ -168,14 +187,14 @@ def clear_screen(ui, download_dir):
       segs: document.querySelectorAll('.seg').length,
       notice: !document.getElementById('hiddenNotice').hidden,
       noticeText: document.getElementById('hiddenNotice').textContent.trim(),
-      downloadEnabled: !document.getElementById('downloadBtn').disabled,
     })""")
+    entry = ui.js(HISTORY_FIRST)
     ui.check('clearing the screen empties the visible transcript',
              after['segs'] == 0 and before > 0, {'before': before, 'after': after})
     ui.check('a notice says the text is still in the download',
              after['notice'] and 'download' in after['noticeText'].lower(), after)
-    ui.check('Download stays available after clearing the screen',
-             after['downloadEnabled'], after)
+    ui.check('History still offers Download after clearing the screen',
+             bool(entry) and entry['download'], entry)
 
     # The claim is about the FILE, so read the file. Assert on content rather
     # than line count: without timestamps the segments join into a paragraph.
@@ -188,9 +207,7 @@ def clear_screen(ui, download_dir):
              'Example text' not in written or len(written) > 80,
              written[:120])
 
-    # Download clears what it saved, so bringing the hidden text back to the
-    # screen is a question about the recovered transcript, not the cleared one.
-    ui.undo_clear()
+    # Downloading cleared nothing, so the hidden text can come back.
     restored = ui.js("""(() => {
       document.getElementById('showHiddenBtn').click();
       return {segs: document.querySelectorAll('.seg').length,
@@ -240,62 +257,29 @@ def mic_indicator(ui):
                  'refus' not in needs['name'] and 'denied' not in needs['name'], needs)
 
 
-def unsaved_state_without_a_prompt(ui, download_dir):
-    """No close dialog — but the unsaved state must still be visible.
+def no_close_prompt(ui):
+    """Closing is never blocked by a dialog.
 
     The beforeunload prompt was removed once the transcript became persistent:
     it warned about a loss that can no longer happen, and a dialog that fires
-    when nothing is at stake teaches people to dismiss dialogs. What has to
-    survive its removal is the quiet signal on the Download control, so the user
-    can still tell at a glance whether this meeting has been saved.
+    when nothing is at stake teaches people to dismiss dialogs. Each session is
+    saved in History, so no unsaved marker is needed either.
 
     Asserted through the real contract: a cancelable beforeunload event whose
-    defaultPrevented must stay false, and the class the control actually carries.
+    defaultPrevented must stay false.
     """
     ui.fixture(4)
-    # capture_store() must run AFTER this fixture's reload: it intercepts the
-    # live render to expose the real store, and a navigation discards it.
-    ui.capture_store()
     armed = ui.js("""(() => {
       const e = new Event('beforeunload', {cancelable: true});
       window.dispatchEvent(e);
       return {prevented: e.defaultPrevented,
               pref: !!document.getElementById('warnUnsaved'),
-              dot: document.getElementById('downloadBtn').classList.contains('unsaved')};
+              marker: !!document.querySelector('.unsaved')};
     })()""")
     ui.check('closing is never blocked by a dialog', armed['prevented'] is False, armed)
     ui.check('and the preference that controlled it is gone',
              armed['pref'] is False, armed)
-    ui.check('the Download control marks the transcript unsaved', armed['dot'], armed)
-
-    ui.download_and_read(download_dir)
-    saved = ui.js("""({
-      segs: document.querySelectorAll('.seg').length,
-      dot: document.getElementById('downloadBtn').classList.contains('unsaved'),
-      undo: !document.getElementById('undoBar').hidden,
-    })""")
-    ui.check('downloading clears the transcript, so nothing is left unsaved',
-             saved['segs'] == 0 and saved['dot'] is False, saved)
-    ui.check('and the delete it performed stays recoverable, since the file is unverified',
-             saved['undo'] is True, saved)
-
-    # New speech after a save must mark it again, or the second half of a meeting
-    # would look saved when it is not. Appending through the real store, via the
-    # same test-only interception capture_store() uses, then letting the panel
-    # re-render the way a live recognition update does — the marker is refreshed
-    # in render(), so a store write with no render proves nothing either way.
-    again = ui.js("""(() => {
-      const store = window.fixtureStore;
-      if (store) store.update(999, 'Something said after saving.', true, 99000);
-      document.getElementById('tsToggle').dispatchEvent(new Event('change'));
-      return {applied: !!store,
-              segs: document.querySelectorAll('.seg').length,
-              dot: document.getElementById('downloadBtn').classList.contains('unsaved')};
-    })()""")
-    ui.check('the append reached the real store and was rendered',
-             again['applied'] is True and again['segs'] == 1, again)
-    ui.check('speech after a download is marked unsaved again',
-             again['dot'] is True, again)
+    ui.check('no control carries an unsaved marker', armed['marker'] is False, armed)
 
 
 if __name__ == '__main__':
@@ -311,8 +295,9 @@ if __name__ == '__main__':
             record_toggle(ui)
             icon_actions(ui)
             clear_screen(ui, downloads)
+            history_actions(ui)
             mic_indicator(ui)
-            unsaved_state_without_a_prompt(ui, downloads)
+            no_close_prompt(ui)
     except Exception:
         ui.cleanup()
         raise

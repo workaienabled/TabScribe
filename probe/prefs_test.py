@@ -273,8 +273,8 @@ def main():
         # Each row of controls on one line, at the width this panel opens at.
         row = chrome.evaluate(panel_sid, """
         (() => {
-          const groups = [['recordBtn', 'popoutBtn'], ['transcriptTab', 'prefsBtn'],
-                          ['micStatusBtn', 'downloadBtn', 'clearScreenBtn', 'clearBtn']];
+          const groups = [['recordBtn', 'popoutBtn'], ['transcriptTab', 'historyTab', 'prefsBtn'],
+                          ['micStatusBtn', 'clearScreenBtn']];
           // Same visual row = vertical overlap, not an identical top edge.
           const lines = groups.map(ids => {
             const sorted = ids.map(id => {

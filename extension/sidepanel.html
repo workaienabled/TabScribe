@@ -40,13 +40,38 @@
     Cloud recognition: this tab's audio is sent to Google.
   </p>
 
-  <!-- Views. Settings replaces the transcript rather than squeezing it. -->
+  <!-- Views. History and Settings replace the transcript rather than squeezing it. -->
   <div class="tabs" role="tablist" aria-label="TabScribe">
     <button id="transcriptTab" class="tab" role="tab" aria-selected="true" aria-controls="transcriptView">Transcript</button>
+    <button id="historyTab" class="tab" role="tab" aria-selected="false" aria-controls="historyView" tabindex="-1">History</button>
     <button id="prefsBtn" class="tab" role="tab" aria-selected="false" aria-controls="prefsPanel" tabindex="-1">Settings</button>
   </div>
 
   <div id="issues" class="issues" role="alert" aria-atomic="true" hidden></div>
+
+  <!-- Recorded sessions, kept in this browser profile only (history.js). -->
+  <div id="historyView" class="view history-view" role="tabpanel" aria-labelledby="historyTab" hidden>
+    <p class="history-note">History is kept in this browser until you delete it.</p>
+    <p id="historyEmpty" class="history-empty" hidden>No sessions yet. Each recording is saved here when you press Stop.</p>
+    <ul id="historyList" class="history-list" aria-label="Recorded sessions"></ul>
+  </div>
+  <template id="historyItemTemplate">
+    <li class="history-item">
+      <div class="history-text"><span class="history-title"></span><span class="history-when"></span></div>
+      <button class="icon-btn history-download" title="Download this session">
+        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="currentColor">
+          <path d="M7.25 1v7.19L4.78 5.72 3.72 6.78 8 11.06l4.28-4.28-1.06-1.06-2.47 2.47V1h-1.5z"/>
+          <path d="M2.5 12v1.5h11V12H15v1.5A1.5 1.5 0 0 1 13.5 15h-11A1.5 1.5 0 0 1 1 13.5V12h1.5z"/>
+        </svg>
+      </button>
+      <button class="icon-btn danger history-delete" title="Delete this session (can be undone)">
+        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="currentColor">
+          <path d="M6.5 1h3a1 1 0 0 1 1 1v1H14v1.5h-1.06l-.66 9.07A1.5 1.5 0 0 1 10.78 15H5.22a1.5 1.5 0 0 1-1.5-1.43L3.06 4.5H2V3h3.5V2a1 1 0 0 1 1-1zm.5 2h2v-.5H7V3zM4.57 4.5l.65 8.96h5.56l.65-8.96H4.57z"/>
+          <path d="M6.75 6h1.5v6h-1.5V6zm3 0h-1.5v6h1.5V6z" opacity=".85"/>
+        </svg>
+      </button>
+    </li>
+  </template>
 
   <div id="prefsPanel" class="view prefs-panel" role="tabpanel" aria-labelledby="prefsBtn" hidden>
     <fieldset class="prefs-group">
@@ -110,29 +135,11 @@
       </svg>
       <span class="mic-slash" aria-hidden="true"></span>
     </button>
-    <button id="downloadBtn" class="icon-btn" aria-label="Download and clear transcript"
-            title="Download the full transcript and clear it (Undo available)" disabled>
-      <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="currentColor">
-        <path d="M7.25 1v7.19L4.78 5.72 3.72 6.78 8 11.06l4.28-4.28-1.06-1.06-2.47 2.47V1h-1.5z"/>
-        <path d="M2.5 12v1.5h11V12H15v1.5A1.5 1.5 0 0 1 13.5 15h-11A1.5 1.5 0 0 1 1 13.5V12h1.5z"/>
-      </svg>
-    </button>
     <button id="clearScreenBtn" class="icon-btn" aria-label="Clear the screen"
             title="Clear what is on screen. The text stays in the downloaded transcript." disabled>
       <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="currentColor">
         <path d="M2 3h12v1.5H2V3zm0 4h9v1.5H2V7zm0 4h6v1.5H2V11z"/>
         <path d="M11.47 10.47 13 12l1.53-1.53 1.06 1.06L14.06 13l1.53 1.53-1.06 1.06L13 14.06l-1.53 1.53-1.06-1.06L11.94 13l-1.53-1.53 1.06-1.06z"/>
-      </svg>
-    </button>
-
-    <span class="control-divider" aria-hidden="true"></span>
-
-    <!-- Delete is separated from view-only Clear and retains confirmation and Undo. -->
-    <button id="clearBtn" class="icon-btn danger" aria-label="Delete transcript, including from the download"
-            title="Delete this transcript, including from the download (can be undone)" disabled>
-      <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="currentColor">
-        <path d="M6.5 1h3a1 1 0 0 1 1 1v1H14v1.5h-1.06l-.66 9.07A1.5 1.5 0 0 1 10.78 15H5.22a1.5 1.5 0 0 1-1.5-1.43L3.06 4.5H2V3h3.5V2a1 1 0 0 1 1-1zm.5 2h2v-.5H7V3zM4.57 4.5l.65 8.96h5.56l.65-8.96H4.57z"/>
-        <path d="M6.75 6h1.5v6h-1.5V6zm3 0h-1.5v6h1.5V6z" opacity=".85"/>
       </svg>
     </button>
     </div>
@@ -165,7 +172,7 @@
       <p id="captureAudio" class="capture-audio" data-state="disconnected" role="status" aria-live="polite">Tab audio not connected</p>
       <p id="captureHelp" class="capture-help" hidden><strong>Speech playing, but no transcript?</strong>
         Try closing TabScribe, reloading the tab, and then opening TabScribe again.</p>
-      <p class="capture-tip">Once text appears, select a passage to copy it. Download saves the full transcript and clears it, with Undo.</p>
+      <p class="capture-tip">Once text appears, select a passage to copy it. Each session is saved in History when you press Stop.</p>
     </section>
   </main>
 
@@ -183,22 +190,8 @@
   <!-- Purely visual. #actionLog is the announcement channel: leaving aria-live
        here too made every Copy and Download read out twice. -->
   <div id="toast" class="toast" aria-hidden="true" hidden>Copied</div>
-  <!--
-    Delete asks first when the transcript is not on disk. Undo backs a delete,
-    but Undo lives in this document's memory and dies with it, so an
-    undownloaded delete is the one genuinely unrecoverable case. The remedy is
-    usually "save it first", so the question offers that as an action.
-  -->
-  <div id="confirmBar" class="confirm-bar" role="alertdialog" aria-labelledby="confirmText" hidden>
-    <span id="confirmText">This transcript may not be saved. Delete it?</span>
-    <span class="confirm-actions">
-      <button id="confirmSaveBtn" class="confirm-save">Download first</button>
-      <button id="confirmDeleteBtn" class="confirm-delete danger">Delete</button>
-      <button id="confirmCancelBtn" class="confirm-cancel">Cancel</button>
-    </span>
-  </div>
-  <!-- No live role: #actionLog announces every clear, so the label is read once. -->
-  <div id="undoBar" class="undo-bar" hidden><span id="undoLabel">Transcript deleted</span><button id="undoClearBtn">Undo</button><button id="undoDismiss" aria-label="Discard recovery copy" title="Discard recovery copy">×</button></div>
+  <!-- No live role: #actionLog announces every delete, so the label is read once. -->
+  <div id="undoBar" class="undo-bar" hidden><span id="undoLabel">Session deleted</span><button id="undoClearBtn">Undo</button><button id="undoDismiss" aria-label="Discard recovery copy" title="Discard recovery copy">×</button></div>
   </div>
   <script type="module" src="sidepanel.js"></script>
 </body>

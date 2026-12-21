@@ -1,7 +1,8 @@
 # TabScribe
 
 Focused live meeting transcription from the current Chrome tab. Copy a passage
-into your chosen AI chat, then download the full transcript when the meeting ends.
+into your chosen AI chat; each recording is kept in History, in this browser,
+where you can download its full transcript.
 Use the side panel or move it into a separate window.
 The tab stays audible; no microphone is needed. Chrome 150+ is required for
 on-device recognition. The product's scope and the founder's verbatim goal are
@@ -27,9 +28,9 @@ old version"* in the status line. If you see it, reload once more at
 
 ## Reading and controls
 
-The panel has a capture row at the top, **Transcript** and **Settings** tabs,
-and the transcript with its own bar of actions. Each control has a tooltip and an
-accessible name; none carries its meaning in colour alone.
+The panel has a capture row at the top, **Transcript**, **History** and
+**Settings** tabs, and the transcript with its own bar of actions. Each control
+has a tooltip and an accessible name; none carries its meaning in colour alone.
 
 - **Capture row:** **Record**, the title of the tab being transcribed, and
   **Window**. While speech recognition is listening, a red **LIVE** badge sits
@@ -41,14 +42,14 @@ accessible name; none carries its meaning in colour alone.
   Once recognition is listening, it adds a workaround for speech that plays without
   producing text: try closing TabScribe, reloading the tab, and then opening
   TabScribe again. The box disappears once text arrives.
-- **Record:** one toggle. Press to start, press again to stop. Stopping keeps the
-  text for copying or saving, and starting again appends a new session instead of
-  overwriting the previous one.
+- **Record:** one toggle. Press to start, press again to stop. Stopping saves the
+  session in History and keeps it on screen for copying. Pressing Record again
+  starts a new session on an empty screen; the stopped one stays in History.
 - **Clear screen:** empties what is on screen **without removing anything from the
   transcript**. A line above the transcript reports how much is hidden and offers
-  **Show** to bring it back; **Download still writes everything**. This is the
-  opposite of **Delete transcript**, the red control at the far right, which does
-  remove the text from the saved file.
+  **Show** to bring it back; the session in History, and its download, still hold
+  everything. This is the opposite of **Delete** in History, which removes the
+  session.
 - **Microphone status:** whether your own voice is being saved — off, ready,
   recording, blocked, or not yet permitted. In that last state it is a button, and
   pressing it opens the page that can ask for permission.
@@ -60,8 +61,8 @@ accessible name; none carries its meaning in colour alone.
   The arrow keys move between the tabs. Each row of controls stays on one line
   down to 280px.
 - The bar above the transcript shows the recognition status, the microphone
-  status, Download, Clear screen and Delete. There is no footer. Cloud
-  recognition, when enabled, says so on its own line under the capture row.
+  status and Clear screen. There is no footer. Cloud recognition, when enabled,
+  says so on its own line under the capture row.
 - **Auto-scroll:** follows new text only while you are at the bottom. Scroll up to
   read history; **Back to live** returns you without covering transcript text or
   changing your auto-scroll preference.
@@ -70,18 +71,29 @@ accessible name; none carries its meaning in colour alone.
   controls the brief “Copied” confirmation for select-to-copy. Copying does not
   replace recognition status. Paste the passage into your own AI chat;
   TabScribe does not send transcripts to an AI provider.
-- **Download:** always downloads the entire transcript as a plain-text `.txt` file,
-  even with text selected, with timestamps if enabled. Downloading also clears the
-  transcript, so one press ends a meeting: the file is requested and the panel is
-  ready for the next one. The file is named by local date and time, for example
-  `transcript-2026-10-03-14-05-09.txt`. **Undo** appears afterwards with that
-  requested name and restores the text until the view is closed — TabScribe
-  cannot verify the file reached disk, so check Chrome’s downloads before closing.
+- **History:** each recording, from Record to Stop, is one session, listed
+  newest first under the title of its tab with its start time and length. The
+  session being recorded is listed too.
+  - **Download** saves a session's entire transcript as a plain-text `.txt`
+    file, even with text selected, with timestamps if enabled. It clears
+    nothing. The file is named by the session's local start date and time, for
+    example `transcript-2026-10-03-14-05-09.txt`. TabScribe cannot verify that
+    the file reached disk, so the receipt says the download was requested;
+    check Chrome's downloads.
+  - **Delete** removes a session at once. **Undo** brings back the most recent
+    delete until the view is closed. Deleting the session on screen clears the
+    screen too. The session being recorded can be downloaded but not deleted
+    until you press Stop.
+  - History is kept in this browser profile until you delete it. It is not
+    synced to other computers or sent anywhere, and uninstalling TabScribe
+    removes it. While a session grows, History is updated at most every 30
+    seconds, and at once on Stop or when the view closes, so if Chrome itself
+    ends abruptly the last seconds may be missing from History.
 - **Your transcript survives closing either view.** It is saved continuously and
   restored the next time you open TabScribe, so closing the side panel, closing
-  the pop-out window, or closing the browser does not lose the meeting. It is
-  kept in browser session storage, not written to disk, and is discarded when
-  Chrome fully exits, so **download before you quit Chrome**.
+  the pop-out window, or closing the browser does not lose the meeting. This
+  recovery copy is kept in browser session storage and discarded when Chrome
+  fully exits; History keeps the session after that.
 - **One control switches between the two views.** In the sidebar it reads
   **Window** and pops out; in the window it reads **Sidebar** and moves back,
   closing the window as it goes. Recording, the microphone, and the transcript
@@ -92,22 +104,10 @@ accessible name; none carries its meaning in colour alone.
   Closing the pop-out with the window's own close button does *not* reopen the
   sidebar — Chrome only allows that from a click — so use **Sidebar** to switch
   back, or the toolbar icon to reopen the panel. There is no close prompt in
-  either direction. Autosave is a recovery aid, not a disk backup. The Download
-  control stays highlighted while text has no independently verified saved copy.
+  either direction.
 - **Include my microphone in the saved file** (on by default): also transcribes
   your own speech and merges it into the **downloaded file only**. It is never
   shown in the live transcript and never included in copied passages. See below.
-- **Delete transcript** (the red control at the far right, separated from Clear
-  screen by a divider): asks before deleting text that is not on disk.
-  **Download first** saves the file and clears the transcript in one action, which
-  answers the question. Or choose **Delete** to discard it without saving.
-  TabScribe does not have downloads permission and cannot verify file completion
-  or cancellation, so check Chrome’s downloads before closing the view — **Undo**
-  is the only way back. Delete removes the text, including the current utterance,
-  and keeps listening. Undo restores the cleared text before anything received
-  since.
-  Only the most recent clear is recoverable; recovery is held in this view's memory
-  until used, dismissed, replaced by another clear, or the view is closed.
 
 Settings include spoken language, on-device mode, timestamps, auto-scroll,
 select-to-copy, copy toast, System/Light/Dark appearance (Dark by default), and
@@ -173,9 +173,8 @@ file written by **Download**, labelled `You:` against `Meeting:`.
   says which of those happened and stops retrying for that session; **the meeting
   transcript is unaffected**. Nothing about tab capture, recognition, or the live
   view depends on this feature.
-- **Clear** discards captured microphone text along with the transcript, and
-  **Undo** does not bring it back: restoring text you cannot see on screen into a
-  file would be worse than losing it.
+- **Delete** in History removes a session's microphone text with it, and
+  **Undo** brings both back.
 - With the option on but nothing heard, the saved file is byte-for-byte the
   meeting transcript.
 
@@ -191,8 +190,11 @@ Turning off **On-device only** uses Chrome's cloud recognition and sends audio t
 Google's speech service. It applies at the next recording; no cloud fallback
 happens automatically, and nothing switches you to the cloud on your behalf.
 The extension UI has no remote fonts, analytics, or scripts.
-Transcripts are kept in memory; pop-out handoff temporarily uses session storage.
-Use Download before closing the view. Preferences persist; transcript history does not.
+The live transcript is kept in memory, with a recovery copy in browser session
+storage that also carries it to the pop-out window. Each session is saved in
+History, in this browser profile's extension storage (`chrome.storage.local`).
+The `unlimitedStorage` permission lifts that storage's 10 MB limit, so long
+meetings fit. History is never uploaded or synced. Preferences persist too.
 
 ## Chrome version and failures
 

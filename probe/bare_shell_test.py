@@ -20,7 +20,7 @@ Run with DISPLAY pointing at a private Xvfb.
 import sys
 import time
 
-from ux_test import UI
+from ux_test import HISTORY_FIRST, UI
 
 
 def stripped_chrome(ui):
@@ -150,15 +150,15 @@ def transcript_survives_a_close(ui):
     after = ui.js("""({
       segs: document.querySelectorAll('.seg').length,
       text: document.getElementById('transcript').innerText.slice(0, 60),
-      downloadEnabled: !document.getElementById('downloadBtn').disabled,
     })""")
+    entry = ui.js(HISTORY_FIRST)
     ui.check('the transcript survives the panel being torn down',
              after['segs'] == before['segs'], {'before': before, 'after': after})
     ui.check('and it is the same text, not a placeholder',
              after['text'].strip() == before['text'].strip(),
              {'before': before['text'], 'after': after['text']})
-    ui.check('Download works immediately after reopening',
-             after['downloadEnabled'], after)
+    ui.check('History offers it for Download immediately after reopening, as one session',
+             bool(entry) and entry['download'] and entry['count'] == 1, entry)
 
 
 if __name__ == '__main__':

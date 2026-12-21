@@ -1,7 +1,6 @@
-"""Delete confirmation stays readable and dismissible in narrow panels."""
+"""The delete's Undo bar stays readable and usable in narrow panels."""
 import sys
 import time
-from preferences_refinement_test import key
 from ux_test import UI
 
 
@@ -9,36 +8,34 @@ def feedback(ui):
     ui.fixture(8)
     for width in (280, 300, 360, 640):
         ui.size(width, 420)
-        # Trigger the real toast and confirmation together in one event turn.
-        ui.js("document.getElementById('clearScreenBtn').click(); document.getElementById('clearBtn').click()")
+        # Deleting the session on screen shows its toast and the Undo bar together.
+        ui.delete_transcript()
         time.sleep(.2)
-        shape=ui.js("""(() => {
-          const bar=document.getElementById('confirmBar'),toast=document.getElementById('toast');
+        shape = ui.js("""(() => {
+          const bar=document.getElementById('undoBar'),toast=document.getElementById('toast');
           const b=bar.getBoundingClientRect(),t=toast.getBoundingClientRect();
           const buttons=[...bar.querySelectorAll('button')].map(e=>{
             const r=e.getBoundingClientRect();return {id:e.id,x:r.x,right:r.right,y:r.y,bottom:r.bottom,h:r.height};
           });
-          return {shown:!bar.hidden,toastShown:!toast.hidden,toastBottom:t.bottom,barTop:b.top,
+          return {shown:!bar.hidden,toastShown:toast.classList.contains('show'),toastBottom:t.bottom,barTop:b.top,
+            label:document.getElementById('undoLabel').textContent,
             overflow:document.documentElement.scrollWidth>innerWidth,buttons};
         })()""")
-        ui.check(f'{width}px: all confirmation actions fit and have 28px targets',
-                 shape['shown'] and len(shape['buttons'])==3 and not shape['overflow']
-                 and all(b['x']>=0 and b['right']<=width and b['y']>=0 and b['bottom']<=420 and b['h']>=28 for b in shape['buttons']), shape)
-        ui.check(f'{width}px: the actual toast stays above the whole question',
+        ui.check(f'{width}px: Undo and dismiss fit and have 28px targets',
+                 shape['shown'] and len(shape['buttons']) == 2 and not shape['overflow']
+                 and all(b['x'] >= 0 and b['right'] <= width and b['y'] >= 0 and b['bottom'] <= 420 and b['h'] >= 28
+                         for b in shape['buttons']), shape)
+        ui.check(f'{width}px: the bar names what Undo brings back', shape['label'] == 'Session deleted', shape)
+        ui.check(f'{width}px: the actual toast stays above the whole Undo bar',
                  shape['toastShown'] and shape['toastBottom'] <= shape['barTop'] - 4, shape)
-        # Focus may leave this nonmodal question while the user reads/copies.
-        ui.js("document.getElementById('transcript').focus()")
-        key(ui,'Escape','Escape',27)
-        state=ui.js("({hidden:document.getElementById('confirmBar').hidden,transcript:!document.getElementById('transcriptView').hidden,settings:!document.getElementById('prefsPanel').hidden})")
-        ui.check(f'{width}px: Escape cancels the question even after focus leaves it',state['hidden'],state)
-        ui.check(f'{width}px: cancelling the question leaves the transcript view in place',
-                 state['transcript'] and not state['settings'],state)
-        ui.js("document.getElementById('confirmCancelBtn').click();document.getElementById('showHiddenBtn').click()")
-    ui.check('cancelling every question left the actual transcript intact',ui.js("document.querySelectorAll('.seg').length") == 8)
+        ui.js("document.getElementById('undoClearBtn').click()")
+        ui.chrome.wait_for_js(ui.sid, "document.querySelectorAll('.seg').length === 8", timeout=10)
+    ui.check('Undo after every delete left the actual transcript intact',
+             ui.js("document.querySelectorAll('.seg').length") == 8)
 
 
 if __name__ == '__main__':
-    ui=UI()
+    ui = UI()
     try:
         feedback(ui)
     except Exception:

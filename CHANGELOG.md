@@ -18,6 +18,13 @@
   squeezing it; the panel always opens on the transcript. Status, the microphone
   indicator, Download, Clear screen and Delete sit in a bar above the transcript.
   Messages now refer to Settings rather than Preferences.
+- Each recording, from Record to Stop, is saved as a session in a new History
+  tab, kept in this browser until you delete it; it is never synced or uploaded.
+  Each session has Download and Delete, with Undo. Download no longer clears the
+  screen, the bar above the transcript no longer has Download or Delete, and
+  Delete no longer asks first. Record after Stop starts a new session on an empty
+  screen. The extension now requests `unlimitedStorage`, which adds no install
+  warning, so long meetings fit in History.
 
 ## 1.0.2
 

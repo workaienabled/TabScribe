@@ -1,7 +1,7 @@
 """Controller-level review regressions with real Chrome and injected boundaries."""
 import sys
 import time
-from ux_test import UI
+from ux_test import HISTORY_FIRST, UI
 from error_paths_test import BOOT, prepare, reload, snapshot
 
 
@@ -156,8 +156,9 @@ def lost_positive_reply(ui):
     ui.check('lost-reply fixture really reached durable destination acceptance',accepted=='accepted',accepted)
     ui.check('lost positive reply cannot restart competing source recognition',
              ui.js("recognizers.length===beforeTransferRecognizers") and data['pressed']=='false' and data['disabled'],data)
+    entry = ui.js(HISTORY_FIRST)
     ui.check('uncertain source retains downloadable text',
-             ui.js("document.querySelectorAll('.seg').length===3 && !document.getElementById('downloadBtn').disabled"))
+             ui.js("document.querySelectorAll('.seg').length===3") and bool(entry) and entry['download'], entry)
 
 
 if __name__=='__main__':

@@ -24,23 +24,18 @@ import { applyText } from './text-edit.js';
 import * as prefs from './prefs.js';
 import { MicTranscriber, mergeTranscripts, MIC_MESSAGES, stopStream } from './mic.js';
 import { CaptureInfo } from './capture-info.js';
+import * as history from './history.js';
 
 const el = {
   record: document.getElementById('recordBtn'),
-  download: document.getElementById('downloadBtn'),
   clearScreen: document.getElementById('clearScreenBtn'),
   hiddenNotice: document.getElementById('hiddenNotice'),
   hiddenCount: document.getElementById('hiddenCount'),
   showHidden: document.getElementById('showHiddenBtn'),
   micStatus: document.getElementById('micStatusBtn'),
   cloudWarning: document.getElementById('cloudWarning'),
-  clear: document.getElementById('clearBtn'),
   undoBar: document.getElementById('undoBar'),
   undoLabel: document.getElementById('undoLabel'),
-  confirmBar: document.getElementById('confirmBar'),
-  confirmSave: document.getElementById('confirmSaveBtn'),
-  confirmDelete: document.getElementById('confirmDeleteBtn'),
-  confirmCancel: document.getElementById('confirmCancelBtn'),
   undoClear: document.getElementById('undoClearBtn'),
   undoDismiss: document.getElementById('undoDismiss'),
   popout: document.getElementById('popoutBtn'),
@@ -56,6 +51,11 @@ const el = {
   prefsBtn: document.getElementById('prefsBtn'),
   transcriptTab: document.getElementById('transcriptTab'),
   transcriptView: document.getElementById('transcriptView'),
+  historyTab: document.getElementById('historyTab'),
+  historyView: document.getElementById('historyView'),
+  historyList: document.getElementById('historyList'),
+  historyEmpty: document.getElementById('historyEmpty'),
+  historyItem: document.getElementById('historyItemTemplate'),
   recordLabel: document.getElementById('recordLabel'),
   liveBadge: document.getElementById('liveBadge'),
   theme: document.getElementById('themeSel'),
@@ -158,7 +158,7 @@ let handedOff = false;
  * through four fixes to the switch itself. So the mismatch is detected once,
  * at startup, and said out loud.
  */
-const PROTOCOL_VERSION = 4;
+const PROTOCOL_VERSION = 5;
 const receiverId = crypto.randomUUID();
 window.PROTOCOL_VERSION = PROTOCOL_VERSION;
 let workerStale = false;
@@ -320,7 +320,7 @@ function showIssue(key, message = '') {
 }
 
 function reportUnexpected(error) {
-  showIssue('unexpected', `An unexpected extension error occurred: ${error?.message || error || 'unknown error'}. The transcript is kept. Select text and press Ctrl+C, or use Download before reopening TabScribe.`);
+  showIssue('unexpected', `An unexpected extension error occurred: ${error?.message || error || 'unknown error'}. The transcript is kept. Select text and press Ctrl+C, or download it from History before reopening TabScribe.`);
 }
 // Last resort for an unanticipated browser callback, not a substitute for the
 // operation-specific handlers below. Leave the original error in DevTools too.
@@ -569,28 +569,11 @@ function showHidden() {
   if (lastStore) render(lastStore);
 }
 
-/* ------------------------------------------------------------ unsaved work */
-
 /**
- * A download request cannot prove the file reached disk. Protect text in either
- * channel, even when the current export preference excludes the microphone.
- * savedText remains for compatibility with older autosave and hand-off payloads;
- * those request-time flags are not evidence that deleting the text is safe.
+ * Older autosave and hand-off payloads carry a savedText field. It is read and
+ * ignored: a download request never proved that a file reached disk.
  */
 let savedText = '';
-
-function hasUnsavedTranscript() {
-  return !!((lastStore && !lastStore.isEmpty()) || mic?.hasText());
-}
-
-function refreshUnsavedUi() {
-  // The footer marker is gone; the unsaved state is carried by the Download
-  // control itself, which is where the user would act on it.
-  const unsaved = hasUnsavedTranscript();
-  el.download.classList.toggle('unsaved', unsaved);
-  el.download.setAttribute('aria-label',
-    unsaved ? 'Download and clear transcript (not saved yet)' : 'Download and clear transcript');
-}
 
 /* ------------------------------------------------------------- persistence */
 
@@ -623,6 +606,7 @@ function flushAutosave() {
     snapshot: transcriber?.store.serialize() || new TranscriptStore().serialize(),
     savedText: '',
     micText: mic?.hasText() ? mic.store.serialize() : null,
+    session,
     at: Date.now(),
   } : null;
   autosaveQueue = autosaveQueue.then(async () => {
@@ -634,7 +618,7 @@ function flushAutosave() {
       showIssue('autosave');
       return true;
     } catch (e) {
-      showIssue('autosave', `Transcript autosave failed: ${e?.message || e}. Keep this view open. Select text and press Ctrl+C, or use Download before closing.`);
+      showIssue('autosave', `Transcript autosave failed: ${e?.message || e}. Keep this view open. Select text and press Ctrl+C, or download it from History before closing.`);
       return false;
     }
   });
@@ -658,6 +642,7 @@ function restoreStoredTranscript(saved) {
     mic.store.restore(microphone.serialize());
   }
   savedText = ''; // Old download-request flags are not evidence of a completed file.
+  adoptSession(saved.session);
   render(transcriber.store);
   // render() scheduled an autosave of the text that was just read back. That
   // write is redundant, and once the panel flushes on pagehide it is harmful:
@@ -665,6 +650,12 @@ function restoreStoredTranscript(saved) {
   // document's stale one would overwrite it. Only new content earns a write.
   clearTimeout(autosaveTimer);
   autosaveTimer = null;
+  // The same holds for History. Text from an earlier version has no session
+  // record yet, so its new session is saved.
+  if (history.isSessionMeta(saved.session)) {
+    clearTimeout(historyTimer);
+    historyTimer = null;
+  }
 }
 
 /** Restore a transcript left behind by a previous panel document. */
@@ -679,9 +670,300 @@ async function restoreAutosave() {
   } catch (e) {
     // Do not overwrite an unreadable recovery copy with an empty/new document.
     autosaveBlocked = true;
-    showIssue('restore', `The previous transcript could not be restored: ${e?.message || e}. Its recovery copy was not overwritten. Keep this view open and Download any new transcript before closing.`);
+    showIssue('restore', `The previous transcript could not be restored: ${e?.message || e}. Its recovery copy was not overwritten. Keep this view open and download any new transcript from History before closing.`);
     return false;
   }
+}
+
+/* ----------------------------------------------------------------- history */
+
+/**
+ * The recording session on screen, from Record until Stop:
+ * {id, title, startedAt, updatedAt, endedAt}. Its id survives a view switch and
+ * a panel reopen, so one meeting is one History entry. Null when nothing on
+ * screen belongs to a session.
+ *
+ * History (history.js) keeps each session in this browser profile until the
+ * user deletes it. The autosave above stays the short-term recovery copy.
+ * History is written at most every HISTORY_SAVE_MS while the session grows,
+ * and at once on Stop, a view switch and page hide: rewriting a long
+ * transcript every second would write hundreds of megabytes per meeting hour.
+ */
+let session = null;
+const HISTORY_SAVE_MS = 30000;
+// After Stop, the recognizer still answers stop() with its last result.
+const HISTORY_LATE_SAVE_MS = 1200;
+let historyTimer = null;
+// Whether History holds the session's current text.
+let historySaved = false;
+// The most recent History delete, kept in this document's memory for Undo.
+let historyUndo = null;
+
+function hasTranscriptText() {
+  return !!((transcriber && !transcriber.store.isEmpty()) || mic?.hasText());
+}
+
+/** The session's text, in the shape the autosave and History store. */
+function sessionData() {
+  return {
+    snapshot: transcriber?.store.serialize() || new TranscriptStore().serialize(),
+    micText: mic?.hasText() ? mic.store.serialize() : null,
+  };
+}
+
+function newSession() {
+  const now = Date.now();
+  return { id: history.createSessionId(), title: targetTitle, startedAt: now, updatedAt: now, endedAt: null };
+}
+
+/**
+ * Continue the session of text restored from another document. Text from an
+ * earlier version carries no session record, and gets a new session.
+ */
+function adoptSession(meta) {
+  clearTimeout(historyTimer);
+  historyTimer = null;
+  historySaved = false;
+  if (history.isSessionMeta(meta)) {
+    const { id, title, startedAt, updatedAt, endedAt } = meta;
+    session = { id, title, startedAt, updatedAt, endedAt };
+    return;
+  }
+  session = hasTranscriptText() ? newSession() : null;
+}
+
+/**
+ * The session changed: write it to History within HISTORY_SAVE_MS while it is
+ * recorded, and within HISTORY_LATE_SAVE_MS once Stop has ended it.
+ */
+function scheduleHistorySave() {
+  if (!session || handedOff || handoffBlocked) return;
+  historySaved = false;
+  if (historyTimer) return;
+  historyTimer = setTimeout(() => {
+    historyTimer = null;
+    void saveSession();
+  }, session.endedAt === null ? HISTORY_SAVE_MS : HISTORY_LATE_SAVE_MS);
+}
+
+/**
+ * Write the session to History now. Resolves true once History holds the text
+ * on screen, which is also the case when there is none.
+ */
+async function saveSession() {
+  clearTimeout(historyTimer);
+  historyTimer = null;
+  // After a view switch the receiving document owns the session.
+  if (!session || handedOff || handoffBlocked) return false;
+  if (!hasTranscriptText()) return true;
+  const id = session.id;
+  const entry = { ...session, title: session.title || targetTitle, updatedAt: Date.now() };
+  try {
+    await history.save(entry, sessionData());
+  } catch (e) {
+    if (session?.id === id) historySaved = false;
+    showIssue('history', `Could not save this session to History: ${e?.message || e}. It is still on screen: select text and press Ctrl+C, or download it from History before closing TabScribe.`);
+    return false;
+  }
+  if (session?.id === id) {
+    session.title = entry.title;
+    session.updatedAt = entry.updatedAt;
+    // A change during the write has a save of its own scheduled.
+    historySaved = !historyTimer;
+  }
+  showIssue('history');
+  void refreshHistory();
+  return true;
+}
+
+/** Record: continue the open session, or start a new one. */
+async function beginSession() {
+  if (session && session.endedAt === null) return;
+  if (session) {
+    // Record after Stop. The stopped session leaves the screen only once
+    // History holds it; otherwise this recording continues it, so text that
+    // exists only on screen is never cleared.
+    if (!historySaved) await saveSession();
+    if (!historySaved) {
+      session.endedAt = null;
+      return;
+    }
+    session = null;
+    resetTranscript();
+  }
+  // Text on screen without a session (restored from an earlier version) joins it.
+  session = newSession();
+  historySaved = false;
+}
+
+/** Stop: the session ends, and History gets its final text. */
+async function endSession() {
+  if (handedOff || handoffBlocked || switching) return;
+  if (!session) {
+    if (!hasTranscriptText()) return;
+    session = newSession();
+  }
+  session.endedAt = Date.now();
+  // The recovery copy carries the session, and a panel reopened from it must
+  // not continue a stopped one. No new text may follow to schedule the write.
+  void flushAutosave();
+  await saveSession();
+}
+
+/** Empty the screen and both transcript stores. */
+function resetTranscript() {
+  // Drop the DOM rows and their cached identities first, so nothing from the
+  // old text can be reused when rendering resumes.
+  nodes.clear();
+  screenHidden.clear();
+  heldUpdates = false;
+  el.transcript.replaceChildren(el.empty);
+  following = true;
+  el.jumpLatest.hidden = true;
+  el.empty.style.display = '';
+  // Clearing the store alone would leave an in-flight utterance alive inside a
+  // running recognition session, to reappear on the next event. reset()
+  // abandons that session and starts a fresh one when recognition is running.
+  transcriber?.reset();
+  mic?.clear();
+  // A pending selection inside the removed text is meaningless now.
+  const sel = window.getSelection();
+  if (sel && el.transcript.contains(sel.anchorNode)) sel.removeAllRanges();
+  refreshSelectionUi();
+}
+
+/**
+ * Delete a History entry. Deleting the session on screen clears the screen as
+ * well; the session being recorded cannot be deleted until Stop ends it.
+ * Undo brings back both, from this document's memory.
+ */
+async function deleteHistoryEntry(id) {
+  const current = session?.id === id;
+  if (current && recordingInProgress()) return;
+  let screen = null;
+  if (current) {
+    screen = { session: { ...session }, data: sessionData() };
+    clearTimeout(historyTimer);
+    historyTimer = null;
+    session = null;
+    historySaved = false;
+    resetTranscript();
+  }
+  let removed;
+  try {
+    removed = await history.remove(id);
+  } catch (e) {
+    if (screen && !session && !hasTranscriptText()) {
+      restoreStoredTranscript({ ...screen.data, session: screen.session });
+    }
+    showIssue('history', `Could not delete the session: ${e?.message || e}.`);
+    return;
+  }
+  if (!removed && !screen) {
+    // Another TabScribe view deleted it first: there is nothing to undo here.
+    void refreshHistory();
+    return;
+  }
+  historyUndo = { removed, screen };
+  el.undoLabel.textContent = 'Session deleted';
+  el.undoBar.hidden = false;
+  confirmAction('Session deleted', 'Session deleted. Undo is available until TabScribe closes.');
+  void refreshHistory();
+}
+
+/** Undo the most recent History delete. */
+async function undoHistoryDelete() {
+  const undo = historyUndo;
+  if (!undo) return;
+  historyUndo = null;
+  el.undoBar.hidden = true;
+  // The copy taken from the screen is the newest; a stored session has only
+  // its History copy.
+  const fromScreen = undo.screen && { meta: undo.screen.session, data: undo.screen.data };
+  const entry = fromScreen ?? undo.removed;
+  // The session returns to the screen only if nothing was recorded since.
+  const backOnScreen = !!undo.screen && !session && !hasTranscriptText();
+  if (backOnScreen) {
+    restoreStoredTranscript({ ...undo.screen.data, session: undo.screen.session });
+    // The restore leaves the recovery copy alone, but the delete emptied it, and
+    // this text comes from memory: write it back.
+    void flushAutosave();
+  }
+  let restored = backOnScreen;
+  if (entry) {
+    try {
+      await history.restore(entry);
+      restored = true;
+      if (backOnScreen && session?.id === entry.meta.id) historySaved = true;
+      showIssue('history');
+    } catch (e) {
+      showIssue('history', `Could not put the session back in History: ${e?.message || e}.`);
+      if (!backOnScreen) {
+        // Its text now exists only in this Undo: keep it for another try.
+        historyUndo = undo;
+        el.undoBar.hidden = false;
+      }
+    }
+  }
+  if (restored) confirmAction('Session restored', 'Session restored.');
+  void refreshHistory();
+}
+
+/* -------------------------------------------------------------- History view */
+
+let historyListVersion = 0;
+
+/** Rebuild the History list: the session on screen first, then the stored ones. */
+async function refreshHistory() {
+  if (el.historyView.hidden) return;
+  const version = ++historyListVersion;
+  let stored = [];
+  try {
+    stored = await history.list();
+    showIssue('history-list');
+  } catch (e) {
+    if (version === historyListVersion) showIssue('history-list', `Could not read History: ${e?.message || e}.`);
+  }
+  if (version !== historyListVersion) return;
+  const entries = stored.filter((entry) => entry.id !== session?.id);
+  if (session && hasTranscriptText()) entries.unshift({ ...session });
+  el.historyList.replaceChildren(...entries.map(historyItem));
+  el.historyEmpty.hidden = entries.length > 0;
+}
+
+/** When and how long, as one line: "Dec 21, 10:04 AM · 42 min". */
+function describeSession(entry, live) {
+  const start = new Date(entry.startedAt).toLocaleString(undefined,
+    { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const end = live ? Date.now() : (entry.endedAt ?? entry.updatedAt);
+  const minutes = Math.max(0, Math.round((end - entry.startedAt) / 60000));
+  const length = minutes < 1 ? 'under a minute'
+    : minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+  return `${start} · ${length}${live ? ' · recording' : ''}`;
+}
+
+function historyItem(entry) {
+  const item = el.historyItem.content.firstElementChild.cloneNode(true);
+  const live = entry.id === session?.id && recordingInProgress();
+  const title = entry.title || 'Untitled tab';
+  const when = describeSession(entry, live);
+  item.dataset.sessionId = entry.id;
+  const heading = item.querySelector('.history-title');
+  heading.textContent = title;
+  heading.title = title;
+  item.querySelector('.history-when').textContent = when;
+  const download = item.querySelector('.history-download');
+  download.setAttribute('aria-label', `Download ${title}, ${when}`);
+  download.addEventListener('click', () => { void downloadHistoryEntry(entry, download); });
+  const remove = item.querySelector('.history-delete');
+  if (live) {
+    // The session being recorded: Download only, until Stop ends it.
+    remove.remove();
+  } else {
+    remove.setAttribute('aria-label', `Delete ${title}, ${when}`);
+    remove.addEventListener('click', () => { void deleteHistoryEntry(entry.id); });
+  }
+  return item;
 }
 
 function render(store) {
@@ -705,11 +987,10 @@ function render(store) {
   const segs = screenHidden.size ? all.filter((s) => !screenHidden.has(s.key)) : all;
 
   el.empty.style.display = all.length === 0 && nodes.size === 0 ? '' : 'none';
-  el.download.disabled = el.clear.disabled = store.isEmpty() && !mic?.hasText();
   el.clearScreen.disabled = segs.length === 0;
   hiddenNoticeRefresh(store);
-  refreshUnsavedUi();
   scheduleAutosave();
+  scheduleHistorySave();
 
   const showTs = el.timestamps.checked;
   let previousRow = null;
@@ -1085,7 +1366,8 @@ function applyPrefs(p) {
  * transcript: Settings replaces it rather than sharing the height, so a panel
  * that reopened on Settings would hide the meeting.
  */
-const VIEWS = () => [[el.transcriptTab, el.transcriptView], [el.prefsBtn, el.prefsPanel]];
+const VIEWS = () => [[el.transcriptTab, el.transcriptView], [el.historyTab, el.historyView],
+  [el.prefsBtn, el.prefsPanel]];
 
 function showView(tab) {
   for (const [button, view] of VIEWS()) {
@@ -1094,6 +1376,7 @@ function showView(tab) {
     button.tabIndex = selected ? 0 : -1;
     view.hidden = !selected;
   }
+  if (tab === el.historyTab) void refreshHistory();
 }
 
 function setPrefsOpen(open) {
@@ -1233,9 +1516,11 @@ function setRecording(on) {
   el.record.setAttribute('aria-label', on ? 'Stop recording' : 'Start recording');
   el.recordLabel.textContent = on ? 'Stop' : 'Record';
   el.record.title = on
-    ? 'Stop recognition and keep the transcript'
+    ? 'Stop recognition and save the session to History'
     : 'Start transcribing this tab';
   refreshLive();
+  // The session being recorded offers Download only.
+  void refreshHistory();
 }
 
 /**
@@ -1316,10 +1601,14 @@ async function releaseForTransfer() {
   // inside this document after it has released the tab.
   if (transcriber?.active) await transcriber.stop({ flushMs: 400 });
   if (mic) await mic.stop({ flushMs: 400 });
+  // The receiving view continues this session. History gets its text first,
+  // so the meeting is there even if the switch fails halfway.
+  await saveSession();
   const payload = {
     snapshot: transcriber?.store.serialize() || new TranscriptStore().serialize(),
     micText: mic?.hasText() ? mic.store.serialize() : null,
     savedText: '',
+    session,
   };
   await teardown();
   el.record.disabled = true;
@@ -1333,7 +1622,7 @@ async function releaseForTransfer() {
  * autosaving over the source's newer copy. Both switch controls route here.
  */
 function explainReadOnlyView(action) {
-  showIssue('switch', `Could not ${action}. Recording remains paused in this view. Select text and press Ctrl+C, or use Download. Check the other view and retry the switch there; if none is open, close this view and reopen TabScribe from the toolbar icon on the meeting tab.`);
+  showIssue('switch', `Could not ${action}. Recording remains paused in this view. Select text and press Ctrl+C, or download it from History. Check the other view and retry the switch there; if none is open, close this view and reopen TabScribe from the toolbar icon on the meeting tab.`);
 }
 
 async function recoverTransfer(wasRunning, message, released, safeToResume = false) {
@@ -1347,7 +1636,7 @@ async function recoverTransfer(wasRunning, message, released, safeToResume = fal
     setRecording(false);
     setState('error');
     setStatus('Recording paused in this view. The switch outcome could not be confirmed.', true);
-    showIssue('switch', `${message} The switch outcome could not be confirmed. This view will not record or autosave. Select text and press Ctrl+C, or use Download. Check the other TabScribe view; if none is open, close this view and reopen TabScribe from the toolbar icon on the meeting tab.`);
+    showIssue('switch', `${message} The switch outcome could not be confirmed. This view will not record or autosave. Select text and press Ctrl+C, or download it from History. Check the other TabScribe view; if none is open, close this view and reopen TabScribe from the toolbar icon on the meeting tab.`);
     return;
   }
   handedOff = false;
@@ -1504,7 +1793,7 @@ async function popOut() {
     autosaveTimer = null;
     showIssue('switch');
     setState('idle');
-    clearedSnapshot = null;
+    historyUndo = null;
     el.undoBar.hidden = true;
     el.status.textContent = res.reused ? 'TabScribe is already open in a window.'
       : res.panelClosed ? 'Moved to its own window.' : 'Moved to its own window. You can close this panel.';
@@ -1573,11 +1862,18 @@ async function claimHandoff({ waitMs = 0 } = {}) {
       // the alert that says so.
       setState('error');
       setStatus('Recording paused in this view. The transcript transfer failed.', true);
-      showIssue('switch', `Could not receive the transcript: ${e?.message || e}. Recording is paused in this view. Select any recovered text and press Ctrl+C, or use Download. If another TabScribe view is open, check it and retry the switch there; otherwise close and reopen TabScribe from the toolbar icon on the meeting tab.`);
+      showIssue('switch', `Could not receive the transcript: ${e?.message || e}. Recording is paused in this view. Select any recovered text and press Ctrl+C, or download it from History. If another TabScribe view is open, check it and retry the switch there; otherwise close and reopen TabScribe from the toolbar icon on the meeting tab.`);
       return { received: false, resume: false, failed: true, restored };
     }
     await new Promise((r) => setTimeout(r, 120));
   }
+}
+
+/** What Record does with a transcript restored from an earlier document. */
+function restoredStatus() {
+  return session && session.endedAt !== null
+    ? 'Earlier transcript restored. Press Record to start a new session.'
+    : 'Earlier transcript restored. Press Record to continue it.';
 }
 
 async function refreshTarget() {
@@ -1698,6 +1994,10 @@ async function start({ gesture = false, allowMic = false } = {}) {
     //    from a previous Start/Stop cycle, is appended to rather than discarded.
     if (!current()) return { ok: false, cancelled: true };
     ensureTranscriber();
+    // A new session, or the one on screen continued. Record after Stop starts
+    // an empty screen once the stopped session is in History.
+    await beginSession();
+    if (!current()) return { ok: false, cancelled: true };
     if (graph.ctx.state === 'suspended') {
       await graph.ctx.resume();
       if (!current()) return { ok: false, cancelled: true };
@@ -1784,7 +2084,7 @@ async function stop({ reason = '' } = {}) {
       render(transcriber.store);
     }
   } catch (e) {
-    failure = `Could not finish speech recognition: ${e?.message || e}. The transcript is kept. Select text and press Ctrl+C, or use Download.`;
+    failure = `Could not finish speech recognition: ${e?.message || e}. The transcript is kept. Select text and press Ctrl+C, or download it from History.`;
     await teardown();
   } finally {
     stopInProgress = false;
@@ -1792,8 +2092,9 @@ async function stop({ reason = '' } = {}) {
     // failure must survive this older continuation.
     const transferOwnsView = handedOff || handoffBlocked || switching;
     if (!transferOwnsView) {
+      await endSession();
       setState(failure ? 'error' : 'idle');
-      setStatus(failure || reason || 'Stopped. Transcript kept — select text to copy or use Download.', !!failure);
+      setStatus(failure || reason || (historySaved ? 'Stopped. Saved in History.' : 'Stopped.'), !!failure);
     }
     el.record.disabled = transferOwnsView;
     setRecording(false);
@@ -1814,6 +2115,7 @@ async function stop({ reason = '' } = {}) {
 // text.
 function onPageHide() {
   if (autosaveTimer) void flushAutosave();
+  if (historyTimer) void saveSession();
   void teardown();
 }
 window.addEventListener('pagehide', onPageHide);
@@ -1904,7 +2206,7 @@ async function reclaimAfterSwitch({ viaFocus = false } = {}) {
     setStatus(handoff.received
       ? 'Back in the sidebar. Press Record to continue transcribing.'
       : restored
-        ? 'Earlier transcript restored. Press Record to continue, or Download to save it.'
+        ? restoredStatus()
         : 'Back in the side panel. Press Record to transcribe this tab.');
   } finally {
     reclaiming = false;
@@ -2141,10 +2443,8 @@ function onMicState(state) {
  * Only this session stops trying, via micBlocked.
  */
 function onMicUpdate() {
-  const hasText = (transcriber && !transcriber.store.isEmpty()) || mic?.hasText();
-  el.download.disabled = el.clear.disabled = !hasText;
-  refreshUnsavedUi();
   scheduleAutosave();
+  scheduleHistorySave();
 }
 
 function disableMic(reason, error = '') {
@@ -2161,19 +2461,30 @@ function disableMic(reason, error = '') {
   if (error) console.warn('TabScribe microphone:', reason, error);
 }
 
-/** The saved text: meeting only, or meeting merged with the user's own speech. */
-function transcriptForSaving() {
+/** The file text: the meeting alone, or merged with the user's own speech. */
+function transcriptText(meeting, microphone) {
   const timestamps = el.timestamps.checked;
-  if (!transcriber) return '';
-  if (!el.includeMic.checked || !mic || !mic.hasText()) {
-    return transcriber.getText({ timestamps });
+  if (!el.includeMic.checked || !microphone || microphone.isEmpty()) {
+    return meeting.toText({ timestamps });
   }
   try {
-    return mergeTranscripts(transcriber.store, mic.store, { timestamps });
+    return mergeTranscripts(meeting, microphone, { timestamps });
   } catch (e) {
     // The output boundary must disclose any fallback; never claim mic inclusion.
     throw new Error(`Microphone text could not be included: ${e?.message || e}. Both transcripts are kept`);
   }
+}
+
+/** A History session's transcript stores, read back from its saved text. */
+function storedTranscript(data) {
+  const meeting = new TranscriptStore();
+  meeting.restore(data.snapshot);
+  let microphone = null;
+  if (data.micText != null) {
+    microphone = new TranscriptStore();
+    microphone.restore(data.micText);
+  }
+  return { meeting, microphone };
 }
 
 // Only the latest selection may own fallback writes and feedback.
@@ -2227,39 +2538,30 @@ async function writeClipboard(text, requestId) {
  * There is deliberately no beforeunload handler.
  *
  * An earlier version showed Chrome's "You have unsaved progress" dialog. It was
- * removed at the user's request after session recovery was added. Autosave is
- * not a durable backup: writes can fail and Chrome can terminate before the
- * final write. Those failures are reported, and important text needs a verified
- * download before the browser or extension is restarted.
+ * removed at the user's request after session recovery was added. Neither copy
+ * is a guarantee: the autosave lasts only as long as the browser session, and
+ * History is written at most every 30 seconds, so Chrome ending abruptly can
+ * lose the last seconds of a session. Failed writes are reported.
  *
  * It also never fired in the side panel — Chrome destroys that document without
  * running the prompt — so keeping it would have meant a warning that appeared in
  * one view and not the other.
  */
 
-function download() {
-  // Microphone text belongs only in the download, never in selected passages.
-  let text, microphoneWarning = '';
-  try { text = transcriptForSaving(); } catch (e) {
-    // The optional channel must not block export of the core meeting.
-    text = transcriber?.getText({ timestamps: el.timestamps.checked }) || '';
-    if (!text) {
-      showIssue('download', `Could not prepare the transcript: ${e?.message || e}. Keep this view open and retry.`);
-      return false;
-    }
-    microphoneWarning = `This download contains meeting audio only. ${e?.message || e}. Keep this view open to recover the microphone text.`;
-  }
-  if (!text) { confirmAction('Nothing to download', 'Nothing to download yet.', el.download); return false; }
-  // Local time: this is the name people look for in Downloads, and a UTC stamp
-  // can carry the wrong hour or even the wrong date.
-  const now = new Date();
+/** Local time: the name people look for in Downloads. A UTC stamp can carry the wrong hour or date. */
+function transcriptFileName(startedAt) {
+  const at = new Date(startedAt);
   const pad = (n) => String(n).padStart(2, '0');
-  const name = `transcript-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
-    + `-${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}.txt`;
+  return `transcript-${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`
+    + `-${pad(at.getHours())}-${pad(at.getMinutes())}-${pad(at.getSeconds())}.txt`;
+}
+
+/** Ask Chrome to save `text` as `name`. False, with the reason shown, when it could not. */
+function saveTextFile(name, text) {
   let url = null;
   try {
-    // Losing the whole meeting to a silent failure is the worst outcome this UI
-    // has, so the one unavoidable output path reports when it did not work.
+    // Losing a meeting to a silent failure is the worst outcome this UI has,
+    // so the one unavoidable output path reports when it did not work.
     url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
     const a = document.createElement('a');
     a.href = url;
@@ -2272,155 +2574,50 @@ function download() {
     return false;
   }
   setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) { /* already released */ } }, 5000);
-  showIssue('download');
-  showIssue('microphone-export', microphoneWarning);
-  const withMic = !microphoneWarning && el.includeMic.checked && mic?.hasText();
-  if (microphoneWarning) {
-    // Half the meeting never reached the file. Clearing here would destroy the
-    // microphone text this very download failed to save, so the transcript stays
-    // and the omission warning tells the user what is still only in this view.
-    refreshUnsavedUi();
-    confirmAction('Download requested', `Download requested: ${name}, meeting-only; `
-      + 'microphone text could not be included, so the transcript is kept. '
-      + 'Check Chrome’s downloads, then delete it when you are done.', el.download);
-    return true;
-  }
-  // Download is the end of a meeting, so it saves and clears in one press.
-  //
-  // An anchor starts a request and can observe neither completion nor a save
-  // dialog the user dismissed, so this delete is optimistic by construction.
-  // Undo is what makes it survivable — and Undo lives in this document's memory,
-  // which is why the acknowledgement says to check the file before closing the
-  // view rather than claiming the meeting is safely on disk.
-  performClear({
-    toast: 'Download requested',
-    status: `Download requested: ${name}${withMic ? ', including your microphone' : ''}. `
-      + 'The transcript was cleared; Undo is available until this view closes, '
-      + 'so check Chrome’s downloads before closing it.',
-    control: el.download,
-    // Stays on screen after the toast fades, naming the file to look for.
-    undoLabel: `Download requested: ${name}. Transcript cleared. `
-      + 'Check Chrome’s downloads before closing this view.',
-  });
   return true;
 }
 
-// Only the most recent Clear is recoverable, in this view's memory. It is never
-// persisted to disk, and remains available until used, dismissed, or replaced.
-let clearedSnapshot = null;
-
-function undoClear() {
-  if (!clearedSnapshot || !transcriber) return;
-  transcriber.store.prepend(clearedSnapshot.snapshot);
-  if (clearedSnapshot.micText) {
-    if (!mic) mic = new MicTranscriber({ onStateChange: onMicState, onUpdate: onMicUpdate });
-    mic.store.prepend(clearedSnapshot.micText);
-  }
-  clearedSnapshot = null;
-  el.undoBar.hidden = true;
-  // Rebuild only for the explicit recovery action, never for live updates.
-  nodes.clear();
-  el.transcript.replaceChildren(el.empty);
-  following = false;
-  render(transcriber.store);
-  el.transcript.scrollTop = 0;
-  el.transcript.focus({preventScroll: true});
-}
-
 /**
- * Delete, asked for.
+ * Download a History entry. The session on screen is written from memory, so
+ * the file has everything said so far; any other session from History.
  *
- * Undo backs every delete, but Undo is held in this document's memory and dies
- * with it, so deleting a transcript that never reached disk is the one case
- * where the work is genuinely unrecoverable. That case asks first; every other
- * case deletes immediately, because a confirmation that fires when nothing is
- * at stake is how people learn to click through confirmations.
- *
- * The question offers the remedy, not just the warning: downloading first is
- * almost always what the user actually wanted, and Download now clears the
- * transcript itself, so answering it that way ends the whole interaction.
+ * An anchor starts a request and can observe neither completion nor a save
+ * dialog the user dismissed, so the acknowledgement says the download was
+ * requested, not that the file is on disk.
  */
-function clear() {
-  if (hasUnsavedTranscript()) {
-    openDeleteConfirm();
-    return;
+async function downloadHistoryEntry(entry, control) {
+  let meeting, microphone;
+  if (entry.id === session?.id) {
+    meeting = transcriber?.store ?? new TranscriptStore();
+    microphone = mic?.store ?? null;
+  } else {
+    try {
+      const data = await history.load(entry.id);
+      if (!data) throw new Error('its text is missing');
+      ({ meeting, microphone } = storedTranscript(data));
+    } catch (e) {
+      showIssue('download', `Could not read this session from History: ${e?.message || e}.`);
+      return false;
+    }
   }
-  performClear();
-}
-
-function openDeleteConfirm() {
-  document.getElementById('confirmText').textContent = 'This transcript may not be saved. Delete it?';
-  el.confirmBar.hidden = false;
-  el.clear.setAttribute('aria-expanded', 'true');
-  // Focus the safe choice: a keyboard Enter on an open question must not delete.
-  el.confirmCancel.focus({ preventScroll: true });
-}
-
-function closeDeleteConfirm({ refocus = true } = {}) {
-  el.confirmBar.hidden = true;
-  el.clear.setAttribute('aria-expanded', 'false');
-  if (refocus) el.transcript.focus({ preventScroll: true });
-}
-
-function downloadThenClear() {
-  if (!download()) return;
-  // Download clears on its own, which closes the question with it. It only
-  // declines to clear when the export was partial, and then the question stays
-  // open naming what that download left behind rather than repeating itself.
-  if (!hasUnsavedTranscript()) return;
-  document.getElementById('confirmText').textContent =
-    'That file could not include your microphone text. Delete this transcript anyway?';
-  el.confirmCancel.focus({ preventScroll: true });
-}
-
-function performClear({ toast = 'Transcript deleted', status = 'Transcript deleted. Undo is available for the meeting and microphone text.', control = el.clear, undoLabel = 'Transcript deleted' } = {}) {
-  closeDeleteConfirm({ refocus: false });
-  // Delete sits in the transcript bar, but its confirmation question stays up if
-  // the user moves to Settings, and can be answered there. Return to the
-  // transcript so the user sees what was deleted and the Undo that brings it back.
-  if (!el.prefsPanel.hidden) setPrefsOpen(false);
-  el.transcript.focus({preventScroll: true});
-  if ((transcriber && !transcriber.store.isEmpty()) || mic?.hasText()) {
-    // Both stores retain their elapsed offsets; prepend preserves new speech
-    // and the shared capture clock when recognition continues after Delete.
-    clearedSnapshot = {
-      snapshot: transcriber?.store.serialize() || new TranscriptStore().serialize(),
-      micText: mic?.hasText() ? mic.store.serialize() : null,
-    };
-    // Name what happened. After a download the bar is the user's only evidence
-    // that the text went somewhere on purpose rather than disappearing.
-    if (el.undoLabel) el.undoLabel.textContent = undoLabel;
-    el.undoBar.hidden = false;
+  let text, microphoneWarning = '';
+  try { text = transcriptText(meeting, microphone); } catch (e) {
+    // The optional channel must not block export of the core meeting.
+    text = meeting.toText({ timestamps: el.timestamps.checked });
+    microphoneWarning = `This download contains meeting audio only. ${e?.message || e}.`;
   }
-  // Drop the DOM rows and their cached identities first, so nothing from the old
-  // transcript can be reused when rendering resumes.
-  nodes.clear();
-  screenHidden.clear();
-  heldUpdates = false;
-  el.transcript.replaceChildren(el.empty);
-  following = true;
-  el.jumpLatest.hidden = true;
-  el.empty.style.display = '';
-  el.download.disabled = el.clear.disabled = true;
-
-  // Clearing the store alone would leave the in-flight utterance alive inside the
-  // recognition session, and it would reappear on the next event. reset() abandons
-  // that session and starts a fresh one when recognition is running.
-  if (transcriber) {
-    transcriber.reset();
+  if (!text) {
+    confirmAction('Nothing to download', 'Nothing to download yet.', control);
+    return false;
   }
-  // Clear means clear: microphone text is part of what a later Download would
-  // write, so leaving it behind would resurrect speech the user just discarded.
-  // The Undo snapshot above includes it even when the export option is off.
-  mic?.clear();
-
-  // A pending selection inside the removed text is meaningless now.
-  const sel = window.getSelection();
-  if (sel && el.transcript.contains(sel.anchorNode)) sel.removeAllRanges();
-  el.transcript.classList.remove('holding');
-  refreshSelectionUi();
-
-  confirmAction(toast, status, control);
+  const name = transcriptFileName(entry.startedAt);
+  if (!saveTextFile(name, text)) return false;
+  showIssue('download');
+  showIssue('microphone-export', microphoneWarning);
+  const withMic = !microphoneWarning && el.includeMic.checked && microphone && !microphone.isEmpty();
+  confirmAction('Download requested', `Download requested: ${name}${withMic ? ', including your microphone' : ''}`
+    + `${microphoneWarning ? ', meeting only' : ''}. Check Chrome’s downloads.`, control);
+  return true;
 }
 
 // The ONLY caller with a live user activation, and so the only one that may ask
@@ -2432,17 +2629,16 @@ el.record.addEventListener('click', () => {
   if (el.record.getAttribute('aria-pressed') === 'true') return stop();
   return start({ gesture: true });
 });
-el.download.addEventListener('click', download);
-el.clear.addEventListener('click', clear);
-el.confirmCancel.addEventListener('click', () => closeDeleteConfirm());
-el.confirmDelete.addEventListener('click', performClear);
-el.confirmSave.addEventListener('click', downloadThenClear);
-
-el.undoClear.addEventListener('click', undoClear);
+el.undoClear.addEventListener('click', () => { void undoHistoryDelete(); });
 el.undoDismiss.addEventListener('click', () => {
-  clearedSnapshot = null;
+  historyUndo = null;
   el.undoBar.hidden = true;
-  el.transcript.focus({preventScroll: true});
+});
+// Another TabScribe view (a panel in another window) saved or deleted a session.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && Object.keys(changes).some((key) => key.startsWith('historyMeta:'))) {
+    void refreshHistory();
+  }
 });
 // One control, two directions. In the panel it pops out; in the window it goes
 // back. The sidebar request is issued FIRST and synchronously, because
@@ -2456,6 +2652,7 @@ el.popout.addEventListener('click', () => {
 el.downloadModel.addEventListener('click', downloadModelNow);
 el.retryModel.addEventListener('click', retryModel);
 el.transcriptTab.addEventListener('click', () => setPrefsOpen(false));
+el.historyTab.addEventListener('click', () => showView(el.historyTab));
 el.transcriptTab.parentElement.addEventListener('keydown', (event) => {
   const tabs = VIEWS().map(([tab]) => tab);
   const at = tabs.indexOf(document.activeElement);
@@ -2486,16 +2683,12 @@ for (const control of [el.theme, el.fontSize]) {
 }
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
-  // The question is nonmodal: focus may be back in the transcript. Dismiss the
-  // most immediate choice first, without also collapsing Preferences.
-  if (!el.confirmBar.hidden) {
-    closeDeleteConfirm();
-    event.preventDefault();
-    return;
-  }
-  if (!el.prefsPanel.hidden) {
-    setPrefsOpen(false);
-    el.prefsBtn.focus();
+  // Escape returns from History or Settings to the transcript, with focus on
+  // the tab that was open, so Enter goes straight back.
+  for (const tab of [el.historyTab, el.prefsBtn]) {
+    if (tab.getAttribute('aria-selected') !== 'true') continue;
+    showView(el.transcriptTab);
+    tab.focus();
     event.preventDefault();
   }
 });
@@ -2720,8 +2913,7 @@ async function init() {
     return;
   }
   if (restored) {
-    setStatus('Earlier transcript restored. Press Record to continue, '
-      + 'or Download to save it.');
+    setStatus(restoredStatus());
     return;
   }
   setStatus(handoff.received
@@ -2742,7 +2934,7 @@ init().catch((error) => {
   setRecording(false);
   el.record.disabled = false;
   setState('error');
-  showIssue('startup', `TabScribe could not finish opening: ${error?.message || error}. Select any text and press Ctrl+C, or use Download before reopening TabScribe.`);
+  showIssue('startup', `TabScribe could not finish opening: ${error?.message || error}. Select any text and press Ctrl+C, or download it from History before reopening TabScribe.`);
 }).finally(() => {
   if (workerStale) setStatus(STALE_WORKER_MESSAGE, true);
 });

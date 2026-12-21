@@ -31,7 +31,7 @@ const MIC_PAGE_SHOWN_KEY = 'micPageShown';
 // The panel compares this against its own copy and says so, rather than
 // letting the mismatch surface later as an unrelated failure — which is how a
 // stale worker once stopped a meeting mid-switch with no error anywhere.
-const PROTOCOL_VERSION = 4;
+const PROTOCOL_VERSION = 5;
 // Set by the window the moment it starts switching back, cleared when the panel
 // acknowledges the restored snapshot. The TTL guards a switch that died halfway:
 // it must comfortably exceed a slow recognizer flush, or it reintroduces the
@@ -60,6 +60,8 @@ function makeHandoff(message) {
     resume: !!message.resume,
     micText: message.micText || null,
     savedText: typeof message.savedText === 'string' ? message.savedText : '',
+    // The History session the receiving view continues.
+    session: message.session && typeof message.session === 'object' ? message.session : null,
     state: 'pending',
     expiresAt: Date.now() + HANDOFF_WAIT_MS,
     owner: null,
@@ -89,7 +91,7 @@ async function clearSwitchPending() {
 }
 
 function emptyHandoff() {
-  return { ok: true, handoffId: null, snapshot: null, resume: false, micText: null, savedText: '' };
+  return { ok: true, handoffId: null, snapshot: null, resume: false, micText: null, savedText: '', session: null };
 }
 
 async function claimHandoff(sender, receiverId) {
@@ -105,7 +107,8 @@ async function claimHandoff(sender, receiverId) {
     payload = { ...payload, owner };
     await chrome.storage.session.set({ [HANDOFF_KEY]: payload });
     return { ok: true, handoffId: payload.id, snapshot: payload.snapshot,
-      resume: payload.resume, micText: payload.micText, savedText: payload.savedText };
+      resume: payload.resume, micText: payload.micText, savedText: payload.savedText,
+      session: payload.session ?? null };
   });
 }
 
@@ -122,7 +125,7 @@ async function acknowledgeHandoff(id, sender, receiverId) {
     await chrome.storage.session.set({
       [HANDOFF_KEY]: { ...payload, state: 'accepted' },
       [AUTOSAVE_KEY]: { snapshot: payload.snapshot, micText: payload.micText,
-        savedText: payload.savedText, at: Date.now() },
+        savedText: payload.savedText, session: payload.session ?? null, at: Date.now() },
     });
     acceptedHandoffs.add(id);
     await clearSwitchPending();

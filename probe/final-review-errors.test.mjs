@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { Transcriber, TranscriptStore } from '../extension/transcriber.js';
+import { HISTORY_FUNCTIONS, historyBindings } from './history-harness.mjs';
 import { MicTranscriber, MIC_MESSAGES, stopStream } from '../extension/mic.js';
 
 const source = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
@@ -15,7 +16,8 @@ const deferred = () => {
 function element() {
   const classes = new Set(), attributes = new Map();
   return {
-    textContent: '', hidden: false, disabled: false, checked: false, dataset: {},
+    textContent: '', hidden: false, disabled: false, checked: false, dataset: {}, style: {},
+    contains: () => false,
     setAttribute: (key, value) => attributes.set(key, value),
     getAttribute: key => attributes.get(key),
     replaceChildren(...children) { this.children = children; },
@@ -47,6 +49,7 @@ function controller(t, { respond = () => undefined, availability = async () => '
     'setMicIndicator', 'refreshMicPermission', 'onMicGrantReported', 'langName', 'showModelPanel', 'hideModelPanel',
     'startModelTimer', 'stopModelTimer', 'onModelProgress', 'onPageHide', 'restoreAutosave',
     'recordingInProgress', 'explainReadOnlyView', 'downloadModelNow', 'previewModelState',
+    'restoredStatus', ...HISTORY_FUNCTIONS,
   ];
   const functions = names.map(name => {
     const match = source.match(new RegExp(`^(?:async )?function ${name}\\([^]*?^}`, 'm'));
@@ -65,7 +68,7 @@ function controller(t, { respond = () => undefined, availability = async () => '
   const previousSelf = Object.getOwnPropertyDescriptor(globalThis, 'self');
   Object.defineProperty(globalThis, 'self', { configurable: true, value: { SpeechRecognition: Recognition } });
   const el = Object.fromEntries(['record', 'popout', 'status', 'issues', 'dot', 'transcript',
-    'download', 'clear', 'undoBar', 'lang', 'localOnly', 'includeMic', 'micHint',
+    'empty', 'jumpLatest', 'undoBar', 'lang', 'localOnly', 'includeMic', 'micHint',
     'micStatus', 'micGrant', 'prefsPanel', 'modelPanel', 'modelTitle', 'modelBody',
     'modelState', 'modelHint', 'modelActions', 'modelElapsed', 'downloadModel', 'retryModel',
     'captureHelp', 'recordLabel', 'liveBadge'].map(name => [name, element()]));
@@ -75,6 +78,7 @@ function controller(t, { respond = () => undefined, availability = async () => '
     return { getTracks: () => [track], getAudioTracks: () => [track] };
   };
   const h = vm.createContext({
+    ...historyBindings(),
     Transcriber, TranscriptStore, MicTranscriber, MIC_MESSAGES, stopStream, AbortController,
     el, issues: new Map(), document: { createElement: element }, console: { warn() {} },
     IS_WINDOW: false, PROTOCOL_VERSION: 4, receiverId: 'final-review-receiver', workerStale: false,
@@ -83,7 +87,7 @@ function controller(t, { respond = () => undefined, availability = async () => '
     modelDownload: null,
     transcriber: null, mic: null, graph: null, stream: null, micGranted: false, micBlocked: false,
     autosaveTimer: null, autosaveQueue: Promise.resolve(), autosaveBlocked: false,
-    AUTOSAVE_KEY: 'liveTranscript', targetTabId: 42, targetTitle: '', savedText: '', clearedSnapshot: null,
+    AUTOSAVE_KEY: 'liveTranscript', targetTabId: 42, targetTitle: '', savedText: '',
     modelPreviewVersion: 0, modelTimer: null, modelStartedAt: 0, MODEL_LANG_NAMES: {},
     SWITCH_HANDOFF_WAIT_MS: 20000,
     setTimeout(fn, ms) { const timer = setTimeout(fn, ms); timers.add(timer); return timer; },
@@ -113,9 +117,9 @@ function controller(t, { respond = () => undefined, availability = async () => '
     buildAudioGraph: stream => ({ track: stream.getAudioTracks()[0], ctx: { state: 'running' }, cleanup: async () => {} }),
     captureInfo: { setTarget() {}, connect() {}, disconnect() {} },
     prefs: { get: () => ({ windowWidth: 460, windowHeight: 780 }) },
-    window: { close() {} },
+    window: { close() {}, getSelection: () => ({ anchorNode: null, removeAllRanges() {} }) },
     switchLog() {}, switchLogReset: async () => {}, setPopoutLabel() {},
-    refreshRecordTitle() {}, updateModeSummary() {}, refreshUnsavedUi() {}, setPrefsOpen() {},
+    refreshRecordTitle() {}, updateModeSummary() {}, setPrefsOpen() {},
     render(store) { el.transcript.textContent = store.toText(); h.scheduleAutosave(); },
   });
   vm.runInContext(functions.join('\n'), h, { filename: 'final-review-controller.js' });
@@ -286,18 +290,22 @@ test('accepted return to the surviving sidebar resumes through the real start gu
   assert.equal(await c.h.flushAutosave(), true);
 });
 
-test('manual Stop still permits restart and appends to the kept meeting', async t => {
+test('manual Stop saves the meeting to History, and Record then starts a new one', async t => {
   const c = controller(t);
   assert.equal((await c.h.start()).ok, true);
   c.h.transcriber.store.update(0, 'Before manual stop', true, 0);
   await c.h.stop();
   assert.equal(c.el.record.disabled, false);
   assert.equal(c.el.dot.dataset.state, 'idle');
-  assert.match(c.el.status.textContent, /Stopped.*Transcript kept/);
+  assert.equal(c.el.status.textContent, 'Stopped. Saved in History.');
+  const stopped = c.h.history.saved.get(c.h.session.id);
+  assert.equal(new TranscriptStore().toText.call((() => { const s = new TranscriptStore(); s.restore(stopped.data.snapshot); return s; })()), 'Before manual stop');
+  assert.notEqual(stopped.meta.endedAt, null);
   assert.equal((await c.h.start({ gesture: true })).ok, true);
   assert.equal(c.h.transcriber.running, true);
+  assert.notEqual(c.h.session.id, stopped.meta.id, 'a new session');
   c.h.transcriber.store.update(0, 'After restart', true, 10);
-  assert.match(c.h.transcriber.store.toText(), /Before manual stop\s+After restart/);
+  assert.equal(c.h.transcriber.store.toText(), 'After restart');
   assert.equal(c.instances.length, 2);
 });
 
@@ -332,7 +340,7 @@ for (const target of ['existing', 'missing', 'focus rejected']) {
       'focus-only must not create a new receiver if the existing popup vanishes');
     if (target === 'existing') assert.deepEqual(c.focused, [{ id: 2, focused: true, drawAttention: true }]);
     assert.equal(c.el.issues.hidden, false);
-    assert.match(c.h.issues.get('switch'), /Select (?:any recovered )?text and press Ctrl\+C, or use Download/);
+    assert.match(c.h.issues.get('switch'), /Select (?:any recovered )?text and press Ctrl\+C, or download it from History/);
     assert.match(c.h.issues.get('switch'), /toolbar/);
     assert.equal(c.el.popout.disabled, false);
   });
@@ -736,7 +744,7 @@ test('Sidebar in a failed-receiver window stays read-only and never overwrites t
   assert.equal(c.h.autosaveTimer, null, 'no autosave scheduled');
   await new Promise(resolve => setTimeout(resolve, 1300));
   assert.equal(c.storage.liveTranscript.snapshot.segments[0].text, 'NEWER speech from the resumed source');
-  assert.match(c.h.issues.get('switch'), /Select (?:any recovered )?text and press Ctrl\+C, or use Download/);
+  assert.match(c.h.issues.get('switch'), /Select (?:any recovered )?text and press Ctrl\+C, or download it from History/);
 });
 
 // An inert, handed-off panel presses Window only to focus the pop-out. If that

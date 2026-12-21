@@ -162,7 +162,7 @@ for (const tabId of [-1, 1.5, '7', {}, 2147483648]) {
     const w = worker();
     const reply = await w.request({ type: 'GET_STREAM_ID', tabId });
     assert.equal(reply.ok, false);
-    assert.equal(reply.workerVersion, 4);
+    assert.equal(reply.workerVersion, 5);
     assert.match(reply.error, /tab/i);
     assert.ok(!w.calls.some((c) => c.name === 'tabCapture.getMediaStreamId'));
   });
@@ -183,7 +183,7 @@ for (const type of ['GET_TARGET', 'GET_STREAM_ID', 'GET_HOST_WINDOW']) {
     } });
     const reply = await w.request({ type });
     assert.equal(reply.ok, false);
-    assert.equal(reply.workerVersion, 4);
+    assert.equal(reply.workerVersion, 5);
     assert.ok(reply.error);
   });
 }
@@ -225,7 +225,7 @@ test('claim upgrades legacy snapshots without deleting them; owner ACK makes rec
   const w = worker({ session: { handoffSnapshot: transfer, switchPending: { at: Date.now() } } });
   const claim = await w.request({ type: 'CLAIM_HANDOFF' }, receiver);
   assert.equal(claim.ok, true);
-  assert.equal(claim.workerVersion, 4);
+  assert.equal(claim.workerVersion, 5);
   assert.ok(claim.handoffId);
   assert.deepEqual(claim.micText, transfer.micText);
   assert.equal(claim.savedText, transfer.savedText);

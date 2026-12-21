@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { Transcriber, TranscriptStore } from '../extension/transcriber.js';
 import { MicTranscriber, mergeTranscripts } from '../extension/mic.js';
+import { AUTOSAVE_FUNCTIONS, HISTORY_FUNCTIONS, historyBindings, recoveryCopyBindings } from './history-harness.mjs';
 
 const source = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
 
@@ -37,31 +38,32 @@ function element() {
 }
 
 function dataController({ meeting = '', microphone = '', includeMic = true, savedText = '', extra = {} } = {}) {
-  const el = Object.fromEntries(['download', 'clear', 'transcript', 'empty',
-    'timestamps', 'includeMic', 'prefsPanel', 'undoBar', 'undoLabel', 'jumpLatest',
-    'hiddenNotice', 'hiddenCount'].map(name => [name, element()]));
+  const el = Object.fromEntries(['transcript', 'empty', 'timestamps', 'includeMic', 'undoBar',
+    'undoLabel', 'jumpLatest', 'hiddenNotice', 'hiddenCount', 'clearScreen', 'historyView']
+    .map(name => [name, element()]));
   el.includeMic.checked = includeMic;
-  el.prefsPanel.hidden = el.undoBar.hidden = true;
+  el.undoBar.hidden = el.historyView.hidden = true;
   const actions = [], issues = new Map();
-  let confirmed = 0, h;
+  let h;
   const transcriber = new Transcriber({ onUpdate: store => h.render(store) });
   const mic = new MicTranscriber({ onUpdate: () => h.render(transcriber.store) });
   transcriber.t0 = mic.t0 = 100000;
   if (meeting) transcriber.store.update(0, meeting, true, 1000);
   if (microphone) mic.store.update(0, microphone, true, 2000);
-  h = controller(['hasUnsavedTranscript', 'refreshUnsavedUi', 'transcriptForSaving',
-    'clear', 'performClear', 'undoClear', 'clearScreen', 'hiddenNoticeRefresh', 'download',
-    'restoreStoredTranscript'], {
+  const bindings = historyBindings();
+  h = controller([...HISTORY_FUNCTIONS, ...AUTOSAVE_FUNCTIONS, 'transcriptText', 'storedTranscript', 'deleteHistoryEntry',
+    'undoHistoryDelete', 'transcriptFileName', 'saveTextFile', 'downloadHistoryEntry',
+    'clearScreen', 'hiddenNoticeRefresh', 'restoreStoredTranscript'], {
+    ...bindings, ...recoveryCopyBindings(),
     el, Transcriber, TranscriptStore, MicTranscriber, mergeTranscripts,
-    transcriber, mic, lastStore: transcriber.store, savedText,
-    clearedSnapshot: null, screenHidden: new Set(), nodes: new Map(),
-    heldUpdates: false, following: true, autosaveTimer: null, clearTimeout() {},
-    window: { getSelection: () => ({ anchorNode: null }) },
+    transcriber, mic, lastStore: transcriber.store, savedText, targetTitle: 'Meeting tab',
+    handedOff: false, handoffBlocked: false, switching: false,
+    clearTimeout() {}, setTimeout() { return 0; },
+    window: { getSelection: () => ({ anchorNode: null, removeAllRanges() {} }) },
     document: {},
-    openDeleteConfirm() { confirmed += 1; },
-    closeDeleteConfirm() {}, setPrefsOpen() {}, refreshSelectionUi() {},
     onMicState() {}, onMicUpdate() {},
     ensureTranscriber: () => transcriber,
+    recordingInProgress: () => false,
     showIssue(key, message) { if (message) issues.set(key, message); else issues.delete(key); },
     confirmAction: (...args) => actions.push(args),
     render(store) {
@@ -69,33 +71,36 @@ function dataController({ meeting = '', microphone = '', includeMic = true, save
       el.transcript.textContent = store.liveSegments()
         .filter(s => !h.screenHidden.has(s.key)).map(s => s.text).join(' ');
       h.hiddenNoticeRefresh(store);
-      h.refreshUnsavedUi();
+      h.scheduleHistorySave();
     },
     ...extra,
   });
-  return { h, el, actions, issues, confirmed: () => confirmed };
+  // Text on screen belongs to a session, as it does after Record or a restore.
+  if (meeting || microphone) h.adoptSession(null);
+  return { h, el, actions, issues, history: bindings.history };
 }
 
+const textOf = snapshot => { const store = new TranscriptStore(); store.restore(snapshot); return store.toText(); };
+
 for (const includeMic of [true, false]) {
-  test(`mic-only Delete requires confirmation even when includeMic=${includeMic}`, () => {
+  test(`your own speech alone reaches History and survives Delete through Undo (includeMic=${includeMic})`, async () => {
     const c = dataController({ microphone: 'Unsaved own speech', includeMic });
-    c.h.refreshUnsavedUi();
-    assert.equal(c.el.download.classList.contains('unsaved'), true);
-    c.h.clear();
-    assert.equal(c.confirmed(), 1);
+    assert.ok(c.h.session, 'microphone-only text belongs to a session');
+    await c.h.endSession();
+    const id = c.h.session.id;
+    // Kept even when the export preference leaves it out of the file.
+    assert.equal(textOf(c.history.saved.get(id).data.micText), 'Unsaved own speech');
+    await c.h.deleteHistoryEntry(id);
+    assert.equal(c.h.mic.store.isEmpty(), true);
+    assert.equal(c.el.undoBar.hidden, false);
+    await c.h.undoHistoryDelete();
     assert.equal(c.h.mic.store.toText(), 'Unsaved own speech');
+    assert.equal(textOf(c.history.saved.get(id).data.micText), 'Unsaved own speech');
   });
 }
 
-test('legacy savedText is not proof of a completed download and cannot bypass Delete', () => {
-  const c = dataController({ meeting: 'Existing meeting speech', savedText: 'Existing meeting speech' });
-  c.h.clear();
-  assert.equal(c.confirmed(), 1);
-  assert.equal(c.h.transcriber.store.toText(), 'Existing meeting speech');
-});
-
 for (const micOnly of [false, true]) {
-  test(`old autosave/handoff savedText flags remain readable but not trusted (micOnly=${micOnly})`, () => {
+  test(`old autosave/handoff savedText flags remain readable but not trusted (micOnly=${micOnly})`, async () => {
     const c = dataController();
     const meeting = new TranscriptStore(), microphone = new TranscriptStore();
     if (micOnly) microphone.update(0, 'Legacy own speech', true, 2000);
@@ -106,38 +111,36 @@ for (const micOnly of [false, true]) {
     if (micOnly) payload.micText = microphone.serialize();
     c.h.restoreStoredTranscript(payload);
     assert.equal(c.h.savedText, '');
-    assert.equal(c.h.transcriptForSaving(), micOnly ? 'You: Legacy own speech' : 'Legacy meeting speech');
-    c.h.clear();
-    assert.equal(c.confirmed(), 1);
+    assert.equal(c.h.transcriptText(c.h.transcriber.store, c.h.mic.store),
+      micOnly ? 'You: Legacy own speech' : 'Legacy meeting speech');
+    // A download request never proved the text reached disk: it gets a session
+    // of its own, not yet saved, and History receives it.
+    assert.ok(c.h.session);
+    assert.equal(c.h.historySaved, false);
+    assert.equal(await c.h.saveSession(), true);
+    assert.equal(c.history.saved.size, 1);
   });
 }
 
 for (const meeting of ['', 'Old meeting']) {
-  test(`Undo restores both channels on the existing clock (meeting=${!!meeting})`, () => {
+  test(`Undo of a delete restores both channels on the existing clock (meeting=${!!meeting})`, async () => {
     const c = dataController({ meeting, microphone: 'Old microphone', includeMic: false });
-    c.h.performClear();
+    await c.h.deleteHistoryEntry(c.h.session.id);
     assert.equal(c.h.transcriber.store.isEmpty(), true);
     assert.equal(c.h.mic.store.isEmpty(), true);
     assert.equal(c.el.undoBar.hidden, false, 'every nonempty deleted channel is recoverable');
-
-    // Recording may continue before Undo; recovery must not replace new speech,
-    // reset either clock, or move old microphone speech to the new time origin.
-    c.h.transcriber.store.update(0, 'New meeting', true, 3000);
-    c.h.mic.store.update(0, 'New microphone', true, 4000);
-    c.h.undoClear();
+    await c.h.undoHistoryDelete();
     assert.equal(c.h.transcriber.t0, 100000);
     assert.equal(c.h.mic.t0, 100000);
-    assert.equal(c.h.mic.store.toText(), 'Old microphone New microphone');
-    assert.equal(c.h.transcriber.store.toText(), [meeting, 'New meeting'].filter(Boolean).join(' '));
+    assert.equal(c.h.mic.store.toText(), 'Old microphone');
+    assert.equal(c.h.transcriber.store.toText(), meeting);
     assert.equal(c.el.undoBar.hidden, true);
     c.el.includeMic.checked = true;
     c.el.timestamps.checked = true;
-    assert.equal(c.h.transcriptForSaving(), [
-      ...(meeting ? ['[00:01] Meeting: Old meeting'] : []),
-      '[00:02] You: Old microphone', '[00:03] Meeting: New meeting', '[00:04] You: New microphone',
+    assert.equal(c.h.transcriptText(c.h.transcriber.store, c.h.mic.store), [
+      ...(meeting ? ['[00:01] Meeting: Old meeting'] : []), '[00:02] You: Old microphone',
     ].join('\n'));
-    assert.match(c.actions.at(-1)[1], /Undo is available/);
-    assert.doesNotMatch(c.actions.at(-1)[1], /for the meeting text/);
+    assert.match(c.actions.find(a => a[0] === 'Session deleted')[1], /Undo is available/);
   });
 }
 
@@ -162,7 +165,7 @@ function downloadController(options = {}) {
 test('merge failure exports the core meeting with an explicit microphone-omission warning', async () => {
   const c = downloadController({ meeting: 'Meeting kept', microphone: 'Microphone kept',
     extra: { mergeTranscripts() { throw new Error('merge broke'); } } });
-  assert.equal(c.h.download(), true);
+  assert.equal(await c.h.downloadHistoryEntry(c.h.session, null), true);
   assert.equal(c.requests.length, 1);
   assert.equal(await c.blobs[0].text(), 'Meeting kept');
   assert.match(c.actions.at(-1)[1], /meeting.only/i);
@@ -170,56 +173,52 @@ test('merge failure exports the core meeting with an explicit microphone-omissio
   assert.match(c.issues.get('microphone-export'), /microphone/i);
   assert.match(c.issues.get('microphone-export'), /merge broke/);
   assert.match(c.issues.get('microphone-export'), /kept|retained/i);
-  // A partial export is not the meeting the user asked to save, so this is the
-  // one download that must not clear: the microphone half never reached a file.
+  // Downloading never deletes: both halves stay on screen and in the session.
   assert.equal(c.h.transcriber.store.toText(), 'Meeting kept');
   assert.equal(c.h.mic.store.toText(), 'Microphone kept');
   assert.equal(c.el.undoBar.hidden, true, 'nothing was deleted, so there is nothing to undo');
-  assert.equal(c.h.hasUnsavedTranscript(), true);
-  c.h.clear();
-  assert.equal(c.confirmed(), 1, 'the partial export cannot bypass Delete confirmation');
 });
 
 for (const includeMic of [true, false]) {
-  test(`download writes the requested bytes (includeMic=${includeMic}) and then clears both channels`, async () => {
+  test(`download writes the requested bytes (includeMic=${includeMic}) and keeps the session`, async () => {
     const c = downloadController({ meeting: 'Meeting kept', microphone: 'Microphone kept', includeMic });
-    assert.equal(c.h.download(), true);
+    assert.equal(await c.h.downloadHistoryEntry(c.h.session, null), true);
     assert.equal(c.requests.length, 1);
     assert.equal(c.blobs.length, 1);
     assert.equal(await c.blobs[0].text(), includeMic
       ? 'Meeting: Meeting kept\nYou: Microphone kept' : 'Meeting kept');
     assert.equal(/including your microphone/.test(c.actions.at(-1)[1]), includeMic);
-
-    // Download is now the whole "save it and start clean" action, so the text
-    // goes after the file is requested. Both channels clear regardless of the
-    // export preference: leaving microphone text behind would resurrect speech
-    // in the NEXT download that the user believes they already filed away.
-    assert.equal(c.h.transcriber.store.isEmpty(), true);
-    assert.equal(c.h.mic.store.isEmpty(), true);
-    assert.equal(c.h.hasUnsavedTranscript(), false);
-    assert.equal(c.el.download.disabled, true);
-    assert.equal(c.el.clear.disabled, true);
-
-    // The anchor cannot report that the file reached disk, so the recovery copy
-    // is the only safety net a cancelled save dialog has.
-    assert.equal(c.el.undoBar.hidden, false, 'a downloaded delete is still undoable');
-    assert.match(c.actions.at(-1)[1], /undo/i);
-    c.h.undoClear();
-    assert.equal(c.h.transcriptForSaving(), includeMic
-      ? 'Meeting: Meeting kept\nYou: Microphone kept' : 'Meeting kept');
+    // The session stays on screen and in History; downloading clears nothing.
+    assert.equal(c.h.transcriber.store.toText(), 'Meeting kept');
+    assert.equal(c.h.mic.store.toText(), 'Microphone kept');
+    assert.equal(c.el.undoBar.hidden, true);
   });
 }
 
+test('a session from History downloads its stored text, read back', async () => {
+  const c = downloadController();
+  const meeting = new TranscriptStore(); meeting.update(0, 'Stored meeting', true, 1000);
+  const microphone = new TranscriptStore(); microphone.update(0, 'Stored reply', true, 2000);
+  const meta = { id: 'old', title: 'Old', startedAt: 1000, updatedAt: 2000, endedAt: 2000 };
+  c.history.saved.set('old', { meta, data: { snapshot: meeting.serialize(), micText: microphone.serialize() } });
+  assert.equal(await c.h.downloadHistoryEntry(meta, null), true);
+  assert.equal(await c.blobs[0].text(), 'Meeting: Stored meeting\nYou: Stored reply');
+});
+
+test('a History entry whose text is missing says so instead of downloading', async () => {
+  const c = downloadController();
+  const meta = { id: 'orphan', title: 'Gone', startedAt: 1, updatedAt: 1, endedAt: 1 };
+  assert.equal(await c.h.downloadHistoryEntry(meta, null), false);
+  assert.equal(c.requests.length, 0);
+  assert.match(c.issues.get('download'), /Could not read this session from History: its text is missing/);
+});
+
 // The filename is what the user looks for in Downloads, so it uses the local
-// clock: a UTC stamp can carry the wrong hour or even the wrong date. The Undo
-// bar keeps the requested name on screen after the toast fades, and every
-// surface says requested, because an anchor click cannot prove the file saved.
-test('the requested file is named in local time and the receipt names it without claiming it saved', () => {
+// clock at the session's start: a UTC stamp can carry the wrong hour or even the
+// wrong date. Every surface says requested, because an anchor click cannot
+// prove the file saved.
+test('the requested file is named in local time from the session start, without claiming it saved', async () => {
   const instant = Date.UTC(2026, 9, 3, 23, 30, 5);
-  class FixedDate extends Date {
-    constructor(...args) { super(...(args.length ? args : [instant])); }
-    static now() { return instant; }
-  }
   const previous = process.env.TZ;
   try {
     for (const [zone, expected] of [
@@ -227,37 +226,37 @@ test('the requested file is named in local time and the receipt names it without
       ['America/Los_Angeles', 'transcript-2026-10-03-16-30-05.txt'],
     ]) {
       process.env.TZ = zone;
-      const c = downloadController({ meeting: 'Meeting kept', extra: { Date: FixedDate } });
-      assert.equal(c.h.download(), true);
+      const c = downloadController({ meeting: 'Meeting kept' });
+      c.h.session.startedAt = instant;
+      assert.equal(await c.h.downloadHistoryEntry(c.h.session, null), true);
       assert.equal(c.requests[0].name, expected, zone);
-      const receipt = c.el.undoLabel.textContent;
-      assert.ok(receipt.startsWith(`Download requested: ${expected}. `), receipt);
-      assert.match(receipt, /Transcript cleared\. Check Chrome’s downloads before closing this view\./);
+      const [toast, receipt] = c.actions.at(-1);
+      assert.equal(toast, 'Download requested');
+      assert.ok(receipt.startsWith(`Download requested: ${expected}`), receipt);
       assert.doesNotMatch(receipt, /Downloaded|saved/i);
-      assert.equal(c.actions.at(-1)[0], 'Download requested');
-      assert.ok(c.actions.at(-1)[1].includes(expected));
     }
   } finally {
     if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous;
   }
 });
 
-test('a download that never started leaves the transcript alone', () => {
+test('a download that never started leaves the session alone', async () => {
   const c = downloadController({ meeting: 'Meeting kept', microphone: 'Microphone kept',
     extra: { URL: { createObjectURL() { throw new Error('allocation failed'); },
                     revokeObjectURL() {} } } });
-  assert.equal(c.h.download(), false);
+  assert.equal(await c.h.downloadHistoryEntry(c.h.session, null), false);
   assert.equal(c.requests.length, 0);
   assert.match(c.issues.get('download'), /allocation failed/);
   assert.equal(c.h.transcriber.store.toText(), 'Meeting kept');
   assert.equal(c.h.mic.store.toText(), 'Microphone kept');
   assert.equal(c.el.undoBar.hidden, true);
-  assert.equal(c.h.hasUnsavedTranscript(), true);
 });
 
-test('downloading an empty transcript deletes nothing and offers no undo', () => {
+test('downloading a session with no text requests nothing', async () => {
   const c = downloadController();
-  assert.equal(c.h.download(), false);
+  const entry = { id: 'empty', title: '', startedAt: 1, updatedAt: 1, endedAt: null };
+  c.h.session = entry;
+  assert.equal(await c.h.downloadHistoryEntry(entry, null), false);
   assert.equal(c.requests.length, 0);
   assert.equal(c.el.undoBar.hidden, true);
   assert.match(c.actions.at(-1)[0], /nothing to download/i);
@@ -399,13 +398,13 @@ test('failed selection copy preserves focus, selection, and clipboard for a nati
   assert.match(c.issues.get('copy'), /Ctrl\+C/);
 });
 
-test('Delete removes screen-hidden keys before recognition reuses them', () => {
+test('deleting the session removes screen-hidden keys before recognition reuses them', async () => {
   const c = dataController({ meeting: 'Hidden old speech' });
   c.h.clearScreen();
   assert.equal(c.el.transcript.textContent, '');
   assert.equal(c.el.hiddenNotice.hidden, false);
   const key = c.h.transcriber.store.liveSegments()[0].key;
-  c.h.performClear();
+  await c.h.deleteHistoryEntry(c.h.session.id);
   c.h.transcriber.store.update(0, 'Visible new speech', true, 3000);
   assert.equal(c.h.transcriber.store.liveSegments()[0].key, key, 'reset really reused the old key');
   c.h.render(c.h.transcriber.store);
@@ -414,9 +413,9 @@ test('Delete removes screen-hidden keys before recognition reuses them', () => {
   assert.equal(c.h.screenHidden.size, 0);
 });
 
-test('empty channels do not show unsaved work', () => {
+test('empty channels make no session and write nothing to History', async () => {
   const c = dataController();
-  assert.equal(c.h.hasUnsavedTranscript(), false);
-  c.h.refreshUnsavedUi();
-  assert.equal(c.el.download.classList.contains('unsaved'), false);
+  assert.equal(c.h.session, null);
+  await c.h.endSession();
+  assert.deepEqual(c.history.calls, []);
 });

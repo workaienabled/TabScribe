@@ -44,11 +44,11 @@ try:
     ui.shot('focused-cleared-screen')
     ui.js("document.getElementById('showHiddenBtn').click()")
     time.sleep(.15)
-    # The delete confirmation, on a transcript that was never downloaded.
-    ui.js("document.getElementById('clearBtn').click()")
+    # History, with the session on screen listed first.
+    ui.open_history()
     time.sleep(.25)
-    ui.shot('focused-delete-confirm')
-    ui.js("document.getElementById('confirmCancelBtn').click()")
+    ui.shot('focused-history')
+    ui.show_transcript()
     time.sleep(.2)
 
     # The window view, where the same control reads "Sidebar" — the way back.
@@ -73,8 +73,6 @@ try:
     ui.tid, ui.sid = panel_tid, panel_sid
     ui.size(300, 400)
     ui.shot('focused-short-preferences')
-    ui.js("document.getElementById('clearBtn').scrollIntoView({block:'nearest'})")
-    ui.shot('focused-clear-setting')
     ui.delete_transcript()
     ui.size(320, 680)
     ui.shot('focused-clear-undo')

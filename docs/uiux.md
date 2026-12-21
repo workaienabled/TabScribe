@@ -45,21 +45,21 @@ separate. Logs go to `artifacts/uiux/`.
 This section describes the current layout. The toolbar sections that follow record
 the single-row layout it replaced.
 
-The panel now has three bands above the transcript:
+The panel has three bands above the transcript:
 
 - **Capture row.** Record/Stop, the source tab's title under a small "This tab"
   label, and Window/Sidebar. A red LIVE badge sits beside that label while speech
   recognition is listening. The title is shortened with an ellipsis and its tooltip
   holds it whole, so the row stays one line at 280px; the Window/Sidebar word is
   never hidden.
-- **Transcript and Settings tabs.** Settings replaces the transcript while open
-  instead of pushing it down, so opening it can no longer squeeze the transcript
-  under the 80px floor in a short window. Settings scrolls on its own; the panel
-  always opens on Transcript, and nothing stores which tab was open. The arrow
-  keys move between the tabs, and Escape returns from Settings to Transcript.
+- **Transcript, History and Settings tabs.** History and Settings replace the
+  transcript while open instead of pushing it down, so opening them can no longer
+  squeeze the transcript under the 80px floor in a short window. Each scrolls on
+  its own; the panel always opens on Transcript, and nothing stores which tab was
+  open. The arrow keys move between the tabs, and Escape returns to Transcript.
 - **Transcript bar.** The recognition status at the left, and the microphone
-  indicator, Download, Clear screen, a divider and Delete at the right. A status
-  that fits on one line shares the bar with the actions; a longer one takes the
+  indicator and Clear screen at the right. A status that fits on one line
+  shares the bar with the actions; a longer one takes the
   bar's full width and the actions move under it as one group, rather than the
   status wrapping into a narrow column beside them.
 
@@ -67,6 +67,46 @@ Measured on Chrome 159 with a listening status, the transcript keeps 200px at
 280×320 and 600px at 360×720. `probe/ui_refinement_test.py` and
 `probe/measure_button_row.py` assert one line per row, the 28px targets and no
 horizontal overflow from 280px up.
+
+## History replaces Download and Delete on the transcript
+
+The founder asked for a History of recordings in place of the Download and
+Delete buttons, kept locally in the user's browser. Each recording, from Record
+to Stop, is one session: `{id, title, startedAt, updatedAt, endedAt}` in a
+`historyMeta:<id>` key and its text in a `historyText:<id>` key of
+`chrome.storage.local`, written in one call (`extension/history.js`). There is
+no shared index: two panels in two windows each rewrote a shared list from their
+own copy, and one session disappeared. Listing reads only the meta keys.
+
+- **When it is written.** At most every 30 seconds while a session grows, and at
+  once on Stop, a view switch and page hide. Chrome answers Stop with one more
+  final result, which can complete the last sentence; text that arrives after
+  Stop is written within 1.2 seconds, and before Record clears the screen.
+  Rewriting a long transcript on every recognition update would write hundreds
+  of megabytes per meeting hour. The
+  session-storage autosave stays the short-term recovery copy and carries the
+  session, so a reopened or popped-out view continues the same entry.
+- **Record after Stop** starts a new session on an empty screen, once History
+  holds the stopped one. If that write failed, Record continues the stopped
+  session instead, so text that exists only on screen is never cleared.
+- **Download** writes the session on screen from memory and any other from
+  History. It clears nothing, so the receipt only needs to say the file was
+  requested. Merging the microphone uses the same `You:`/`Meeting:` text as
+  before; a merge failure still exports the meeting alone, with a warning.
+- **Delete** acts at once, without the earlier question, because Undo restores
+  both the History entry and, if nothing was recorded since, the screen. The
+  session being recorded cannot be deleted until Stop. A hand-off to the other
+  view drops a pending Undo, as before.
+- **Storage.** `unlimitedStorage` lifts the 10 MB limit of `chrome.storage.local`.
+  On Chrome 159 it adds no install warning: `getPermissionWarningsByManifest`
+  returns the same list with and without it. History is never synced or
+  uploaded, and uninstalling TabScribe removes it.
+
+The sections below record the single-row toolbar and the Download and Delete
+designs that History replaced. `probe/history_test.py` drives the whole flow in
+a real panel and reads the downloaded files and the stored keys directly;
+`probe/history.test.mjs` and `probe/history-session.test.mjs` cover storage and
+the session lifecycle.
 
 ## The minimal toolbar
 

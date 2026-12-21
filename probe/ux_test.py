@@ -62,6 +62,23 @@ def native_copy(chrome, sid, tid):
     return copied
 
 
+# Open History, read its first entry, and return to the transcript. The session
+# on screen is always listed first, with a Download button.
+HISTORY_FIRST = """(async () => {
+  document.getElementById('historyTab').click();
+  let first = null;
+  for (let i = 0; i < 50 && !first; i++) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    first = document.querySelector('#historyList .history-item');
+  }
+  const entry = first && {title: first.querySelector('.history-title').textContent,
+    download: !!first.querySelector('.history-download'),
+    count: document.querySelectorAll('#historyList .history-item').length};
+  document.getElementById('transcriptTab').click();
+  return entry;
+})()"""
+
+
 class UI:
     def __init__(self):
         # Not TemporaryDirectory: Chrome keeps writing into the profile for a
@@ -103,7 +120,11 @@ class UI:
     def fixture(self, count=40, view='panel'):
         segments = [dict(key=f'0:{i}', text=f'Segment {i + 1}. We discussed the roadmap and agreed to review the release on Friday.',
                          isFinal=True, startedAt=i * 5000) for i in range(count)]
-        payload = dict(snapshot=dict(epoch=0, segments=segments), resume=False)
+        # Current hand-off and autosave payloads carry their History session, so
+        # both documents below continue one session rather than each starting one.
+        now = int(time.time() * 1000)
+        session = dict(id=f'fixture-{now}', title='Fixture meeting', startedAt=now, updatedAt=now, endedAt=None)
+        payload = dict(snapshot=dict(epoch=0, segments=segments), resume=False, session=session)
         self.js(f"chrome.storage.session.set({{handoffSnapshot: {json.dumps(payload)}}})")
         old = self.tid
         self.tid, self.sid = self.chrome.new_tab(f'chrome-extension://{self.ext_id}/sidepanel.html?view=window')
@@ -120,7 +141,7 @@ class UI:
         #
         # A panel document restores from the autosave, not the hand-off snapshot
         # (only a window claims that), so stage the autosave instead.
-        autosave = dict(snapshot=dict(epoch=0, segments=segments), savedText='')
+        autosave = dict(snapshot=dict(epoch=0, segments=segments), savedText='', session=session)
         self.js(f"chrome.storage.session.set({{liveTranscript: {json.dumps(autosave)}}})")
         old = self.tid
         self.tid, self.sid = self.chrome.new_tab(f'chrome-extension://{self.ext_id}/sidepanel.html')
@@ -171,52 +192,53 @@ class UI:
             "/Press Record|Ready/.test(document.getElementById('status').textContent)",
             timeout=20)
 
-    def delete_transcript(self, answer='confirmDeleteBtn'):
-        """Press Delete, and answer the confirmation if one appears.
+    def open_history(self):
+        """Show the History tab and wait until its list has been drawn."""
+        self.js("document.getElementById('historyTab').click()")
+        self.chrome.wait_for_js(self.sid, """!document.getElementById('historyView').hidden && (
+          document.querySelectorAll('#historyList .history-item').length > 0
+          || !document.getElementById('historyEmpty').hidden)""", timeout=10)
 
-        Delete asks before destroying a transcript that is not on disk, so a
-        test that only wants the transcript GONE has to answer the question.
-        Suites about the question itself drive the controls directly instead.
+    def show_transcript(self):
+        self.js("document.getElementById('transcriptTab').click()")
+
+    def delete_transcript(self):
+        """Delete the session on screen from History, then return to the transcript.
+
+        The session on screen is always History's first entry. Deleting it
+        clears the screen too, with Undo.
         """
-        self.js("document.getElementById('clearBtn').click()")
-        time.sleep(0.15)
-        self.js(f"""(() => {{
-          const bar = document.getElementById('confirmBar');
-          if (bar && !bar.hidden) document.getElementById('{answer}').click();
-        }})()""")
-        time.sleep(0.2)
+        self.open_history()
+        self.js("document.querySelector('#historyList .history-item .history-delete').click()")
+        self.chrome.wait_for_js(self.sid, "!document.getElementById('undoBar').hidden", timeout=10)
+        self.show_transcript()
 
-    def download_and_read(self, directory, trigger='downloadBtn'):
-        """Press a control that downloads, and return what reached disk.
+    def download_and_read(self, directory, entry=0):
+        """Download a History entry, and return what reached disk.
 
+        `entry` is its position in the list: 0 is the session on screen.
         A fresh subdirectory per call, so an overwritten same-name file cannot be
         mistaken for a new download and a stale file cannot satisfy a later read.
-
-        `trigger` names the control: Download itself, or any other control whose
-        job includes writing the file (the delete confirmation's save-first
-        action, for one) — the point is to read the REAL bytes either way.
-
-        Downloading CLEARS the transcript, so a caller that keeps working with
-        the text afterwards has to call undo_clear() and say so.
+        Downloading clears nothing; the view returns to the transcript.
         """
         destination = Path(directory) / f'dl-{len(self.checks)}-{int(time.time() * 1000)}'
         destination.mkdir(parents=True)
         self.chrome.send('Browser.setDownloadBehavior', behavior='allow',
                          downloadPath=str(destination))
-        self.js(f"document.getElementById('{trigger}').click()")
+        self.open_history()
+        self.js(f"document.querySelectorAll('#historyList .history-download')[{entry}].click()")
+        text = ''
         for _ in range(40):
             files = [p for p in destination.iterdir() if p.suffix == '.txt']
             if files and files[0].stat().st_size > 0:
-                return files[0].read_text()
+                text = files[0].read_text()
+                break
             time.sleep(0.25)
-        return ''
+        self.show_transcript()
+        return text
 
     def undo_clear(self):
-        """Take back the delete a Download (or Delete) just performed.
-
-        Download saves and clears in one press, so suites that carry on using
-        the transcript restore it here rather than assuming it survived.
-        """
+        """Take back the most recent History delete, if one is pending."""
         self.js("""(() => {
           const bar = document.getElementById('undoBar');
           if (bar && !bar.hidden) document.getElementById('undoClearBtn').click();
@@ -266,7 +288,7 @@ def shell(ui):
       prefsPos: getComputedStyle(document.getElementById('prefsPanel')).position,
       chrome: (() => { const t=document.getElementById('transcript').getBoundingClientRect(); return t.height/innerHeight; })(),
       focusable: document.querySelector('#transcript').tabIndex,
-      controls: ['downloadBtn','clearScreenBtn','clearBtn'].map(id => document.getElementById(id).disabled),
+      controls: ['clearScreenBtn'].map(id => document.getElementById(id).disabled),
       copyAbsent: !document.getElementById('copyBtn'),
     }))()""")
     ui.check('recognition status is announced accessibly', info['liveStatus'] == 'status', info)
@@ -281,8 +303,8 @@ def shell(ui):
     for w in [280, 300, 320, 340, 360, 430, 640]:
         ui.size(w, 620)
         fit = ui.js("""(() => {
-          const rows = [['recordBtn','popoutBtn'], ['transcriptTab','prefsBtn'],
-                        ['micStatusBtn','downloadBtn','clearScreenBtn','clearBtn']];
+          const rows = [['recordBtn','popoutBtn'], ['transcriptTab','historyTab','prefsBtn'],
+                        ['micStatusBtn','clearScreenBtn']];
           const rect = id => document.getElementById(id).getBoundingClientRect();
           const all = rows.flat().map(rect);
           return {oneRow: rows.every(ids => { const rs = ids.map(rect);
@@ -395,15 +417,15 @@ def undo(ui):
     ui.capture_store()
     ui.js("window.oldText=fixtureStore.toText()")
     ui.delete_transcript()
-    ui.check('Clear still removes all transcript immediately', ui.js("document.querySelectorAll('.seg').length === 0 && fixtureStore.isEmpty()"))
+    ui.check('deleting the session on screen removes its text at once',
+             ui.js("document.querySelectorAll('.seg').length === 0 && fixtureStore.isEmpty()"))
     exists = ui.js("!!document.getElementById('undoClearBtn') && !document.getElementById('undoBar').hidden")
-    ui.check('Clear offers a visible Undo', exists)
+    ui.check('Delete offers a visible Undo', exists)
     if not exists:
         return
-    ui.js("fixtureStore.update(0, 'New words since clearing.', false, 20000); document.getElementById('tsToggle').dispatchEvent(new Event('change')); document.getElementById('undoClearBtn').click()")
-    ui.check('Undo recovers old text and preserves new text', ui.js("fixtureStore.toText() === oldText + ' New words since clearing.'"))
-    ui.js("fixtureStore.update(0, 'New words finalized after undo.', true, 20000); document.getElementById('tsToggle').dispatchEvent(new Event('change'))")
-    ui.check('live result keys still update correctly after Undo', ui.js("fixtureStore.toText() === oldText + ' New words finalized after undo.' && document.querySelectorAll('.seg').length === 4"))
+    ui.js("document.getElementById('undoClearBtn').click()")
+    ui.chrome.wait_for_js(ui.sid, "document.querySelectorAll('.seg').length === 3", timeout=10)
+    ui.check('Undo brings the deleted session back on screen', ui.js("fixtureStore.toText() === oldText"))
     ui.check('Undo is single-use', ui.js("document.getElementById('undoBar').hidden"))
     ui.js("document.getElementById('copyToast').checked=false; document.getElementById('copyToast').dispatchEvent(new Event('change'))")
     ui.delete_transcript()

@@ -22,7 +22,7 @@ def active_stream(ui):
         const send = chrome.runtime.sendMessage.bind(chrome.runtime);
         chrome.runtime.sendMessage = (msg, ...args) => {
           if (msg?.type === 'GET_STREAM_ID' && fault.captureBusy) {
-            return Promise.resolve({ok:false, error:'Cannot capture a tab with an active stream.', workerVersion:4});
+            return Promise.resolve({ok:false, error:'Cannot capture a tab with an active stream.', workerVersion:window.PROTOCOL_VERSION});
           }
           return send(msg, ...args);
         };

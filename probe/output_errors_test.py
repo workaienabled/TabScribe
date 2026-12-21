@@ -9,8 +9,6 @@ def state(ui):
       status: document.getElementById('status').textContent,
       issues: document.getElementById('issues')?.innerText || '',
       segs: document.querySelectorAll('.seg').length,
-      unsaved: document.getElementById('downloadBtn').classList.contains('unsaved'),
-      confirm: !document.getElementById('confirmBar').hidden,
       undo: !document.getElementById('undoBar').hidden,
       announcement: document.getElementById('actionLog').textContent,
     })""")
@@ -19,29 +17,22 @@ def state(ui):
 def blocked_download(ui):
     ui.fixture(3)
     ui.chrome.send('Browser.setDownloadBehavior', behavior='deny')
-    ui.js("document.getElementById('clearBtn').click(); document.getElementById('confirmSaveBtn').click()")
+    ui.open_history()
+    ui.js("document.querySelector('#historyList .history-download').click()")
     time.sleep(.25)
     data = state(ui)
-    # Download clears optimistically: the anchor cannot see the denial, so the
-    # text goes and Undo is the only thing standing between the user and a lost
-    # meeting. That makes the recovery bar load-bearing, not decorative.
-    ui.check('a denied download still leaves the text recoverable', data['undo'], data)
+    ui.show_transcript()
+    # The anchor cannot see the denial. Downloading clears nothing, so the text
+    # stays on screen and in History whatever happened to the file.
+    ui.check('a denied download leaves the session on screen, with nothing to undo',
+             data['segs'] == 3 and not data['undo'], data)
     ui.check('download feedback does not claim the file reached disk',
              'requested' in data['announcement'].lower()
              and 'check' in data['announcement'].lower(), data)
-    ui.check('and it says the transcript was cleared, so the loss is not a surprise',
-             'cleared' in data['announcement'].lower(), data)
-    receipt = ui.js("document.getElementById('undoLabel').textContent")
-    ui.check('the visible Undo receipt says requested, never downloaded or saved',
-             receipt.startswith('Download requested: transcript-') and 'Downloaded' not in receipt
-             and 'saved' not in receipt.lower(), receipt)
-
-    ui.js("document.getElementById('undoClearBtn').click()")
-    time.sleep(.3)
-    back = state(ui)
-    ui.check('Undo restores every row after a download that never arrived',
-             back['segs'] == 3, back)
-    ui.check('the restored transcript is marked unsaved again', back['unsaved'], back)
+    ui.check('the receipt says requested, never downloaded or saved',
+             data['announcement'].startswith('Download requested: transcript-')
+             and 'Downloaded' not in data['announcement']
+             and 'saved' not in data['announcement'].lower(), data)
 
 
 def output_errors(ui):
@@ -66,14 +57,18 @@ def output_errors(ui):
              and bool(selected))
     ui.check('failed selection copy leaves the real clipboard untouched',
              ui.js('navigator.clipboard.readText()') == '__DENIED_COPY_SENTINEL__')
-    ui.js("URL.createObjectURL = () => {throw new Error('allocation failed')}; document.getElementById('downloadBtn').click()")
+    ui.js("URL.createObjectURL = () => {throw new Error('allocation failed')}")
+    ui.open_history()
+    ui.js("document.querySelector('#historyList .history-download').click()")
+    time.sleep(.2)
     data = state(ui)
+    ui.show_transcript()
     download_issue = ui.js("document.querySelector('#issues [data-source=download]')?.textContent || ''")
     ui.check('download construction error is visible with a safe alternative',
              'allocation failed' in download_issue and 'Ctrl+C' in download_issue
              and 'paste' in download_issue, download_issue)
     ui.check('download error preserves transcript and capture status',
-             data['segs'] == 3 and data['status'] == before and data['unsaved'], data)
+             data['segs'] == 3 and data['status'] == before, data)
 
 
 def autosave_errors(ui):
@@ -88,8 +83,8 @@ def autosave_errors(ui):
     """)
     time.sleep(1.5)
     data = state(ui)
-    ui.check('autosave quota failure warns to download before closing',
-             'autosave' in data['issues'].lower() and 'Download' in data['issues'], data)
+    ui.check('autosave quota failure warns to download from History before closing',
+             'autosave' in data['issues'].lower() and 'download it from history' in data['issues'].lower(), data)
     ui.check('autosave failure leaves the live transcript usable', data['segs'] == 3, data)
     ui.js("chrome.storage.session.set = realSet; document.getElementById('tsToggle').dispatchEvent(new Event('change'))")
     time.sleep(1.5)
@@ -104,7 +99,7 @@ def unexpected_errors(ui):
     time.sleep(.2)
     data = state(ui)
     ui.check('an unexpected rejected UI action is visible rather than console-only',
-             'Unexpected boundary failure' in data['issues'] and 'Download' in data['issues'], data)
+             'Unexpected boundary failure' in data['issues'] and 'download it from History' in data['issues'], data)
     ui.check('the last-resort warning does not erase the transcript or core status',
              data['segs'] == 3 and data['status'] == before, data)
 
