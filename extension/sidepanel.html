@@ -89,7 +89,7 @@
       <label class="check"><input type="checkbox" id="localOnly" checked aria-describedby="recognitionHint"> On-device only</label>
       <p class="field-hint" id="recognitionHint">Language and on-device/cloud apply at the next recording.</p>
       <label class="check mic-check"><input type="checkbox" id="includeMic" checked aria-describedby="micHint"> Include my microphone in the saved file</label>
-      <p class="field-hint" id="micHint">Your own speech is added to the downloaded transcript only — never shown live. Needs microphone permission.</p>
+      <p class="field-hint" id="micHint">Your own speech is added to the downloaded transcript, and shown live when You is on. Needs microphone permission.</p>
       <button id="micGrantBtn" class="mic-grant" hidden>Allow microphone…</button>
     </fieldset>
     <fieldset class="prefs-group">
@@ -135,6 +135,9 @@
       </svg>
       <span class="mic-slash" aria-hidden="true"></span>
     </button>
+    <!-- Your own speech on screen, labelled You. The saved file has it either way. -->
+    <button id="youBtn" class="you-toggle" aria-pressed="false" aria-label="You: show my own speech live"
+            title="Show your own speech (your microphone) in the transcript, labelled You">You</button>
     <button id="clearScreenBtn" class="icon-btn" aria-label="Clear the screen"
             title="Clear what is on screen. The text stays in the downloaded transcript." disabled>
       <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="currentColor">

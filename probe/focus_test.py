@@ -31,7 +31,7 @@ def focus(ui):
     ui.check('browser Find shortcut is not intercepted', ui.js("(() => { const e=new KeyboardEvent('keydown',{key:'f',ctrlKey:true,bubbles:true,cancelable:true}); document.dispatchEvent(e); return !e.defaultPrevented; })()"))
     ui.check('the footer holds status only, no duplicate actions', ui.js("document.querySelectorAll('.footer button').length === 0"))
     ui.check('the transcript bar holds view actions only: no Copy, Download or Delete',
-             ui.js("(() => { const ids=[...document.querySelectorAll('.view-bar button')].map(b => b.id); return !document.getElementById('copyBtn') && ids.join() === 'micStatusBtn,clearScreenBtn'; })()"))
+             ui.js("(() => { const ids=[...document.querySelectorAll('.view-bar button')].map(b => b.id); return !document.getElementById('copyBtn') && ids.join() === 'micStatusBtn,youBtn,clearScreenBtn'; })()"))
     ui.check('no title bar or footer bar', ui.js("!document.querySelector('header.bar') && !document.querySelector('footer.footer')"))
     ui.fixture(3)
     ui.capture_store()

@@ -274,7 +274,7 @@ def main():
         row = chrome.evaluate(panel_sid, """
         (() => {
           const groups = [['recordBtn', 'popoutBtn'], ['transcriptTab', 'historyTab', 'prefsBtn'],
-                          ['micStatusBtn', 'clearScreenBtn']];
+                          ['micStatusBtn', 'youBtn', 'clearScreenBtn']];
           // Same visual row = vertical overlap, not an identical top edge.
           const lines = groups.map(ids => {
             const sorted = ids.map(id => {

@@ -96,7 +96,7 @@ function setup({ recording = false, title = 'Weekly sync – Google Meet' } = {}
     session: null, historyTimer: null, historySaved: false, historyUndo: null,
     HISTORY_SAVE_MS: 30000, HISTORY_LATE_SAVE_MS: 1200, targetTitle: title, savedText: '',
     handedOff: false, handoffBlocked: false, switching: false,
-    nodes: new Map(), screenHidden: new Set(), heldUpdates: false, following: true,
+    nodes: new Map(), arrival: new Map(), screenHidden: new Set(), heldUpdates: false, following: true,
     autosaveTimer: null, lastStore: null,
     AUTOSAVE_KEY: 'liveTranscript', autosaveQueue: Promise.resolve(), autosaveBlocked: false,
     chrome: { storage: { session: area } },

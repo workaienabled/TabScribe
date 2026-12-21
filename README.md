@@ -53,6 +53,13 @@ has a tooltip and an accessible name; none carries its meaning in colour alone.
 - **Microphone status:** whether your own voice is being saved — off, ready,
   recording, blocked, or not yet permitted. In that last state it is a button, and
   pressing it opens the page that can ask for permission.
+- **You:** shows your own speech live beside the meeting's, each line labelled
+  `You:` or `Meeting:`. Off by default, and remembered. The labels are part of
+  the text, so a copied passage carries them. Lines keep the order they arrived
+  in; the saved file orders them by start time and is the same with You on or
+  off. Only what the microphone captured can be shown, so turning You on also
+  turns on **Include my microphone in the saved file**, and turning that off
+  turns You off. Clear screen clears your lines too.
 - **Window:** moves the transcript into a pop-out and closes the sidebar.
   If recognition was running, it resumes there. Window size is remembered.
 - **Settings:** a tab of its own. It replaces the transcript while open rather
@@ -61,7 +68,7 @@ has a tooltip and an accessible name; none carries its meaning in colour alone.
   The arrow keys move between the tabs. Each row of controls stays on one line
   down to 280px.
 - The bar above the transcript shows the recognition status, the microphone
-  status and Clear screen. There is no footer. Cloud recognition, when enabled,
+  status, You and Clear screen. There is no footer. Cloud recognition, when enabled,
   says so on its own line under the capture row.
 - **Auto-scroll:** follows new text only while you are at the bottom. Scroll up to
   read history; **Back to live** returns you without covering transcript text or
@@ -106,8 +113,8 @@ has a tooltip and an accessible name; none carries its meaning in colour alone.
   back, or the toolbar icon to reopen the panel. There is no close prompt in
   either direction.
 - **Include my microphone in the saved file** (on by default): also transcribes
-  your own speech and merges it into the **downloaded file only**. It is never
-  shown in the live transcript and never included in copied passages. See below.
+  your own speech and merges it into the downloaded file. It appears in the live
+  transcript, and so in copied passages, only while **You** is on. See below.
 
 Settings include spoken language, on-device mode, timestamps, auto-scroll,
 select-to-copy, copy toast, System/Light/Dark appearance (Dark by default), and
@@ -162,11 +169,12 @@ file written by **Download**, labelled `You:` against `Meeting:`.
   reason is reported next to the option, never as a recognition error, and the
   option stays ticked so a one-off problem does not disable it forever.
 - Untick it if you would rather not be asked at all.
-- It **never appears in the live transcript** and is never part of Copy. Two
-  independent recognizers give no reliable relative ordering, so showing them
-  interleaved live would imply an accuracy this cannot deliver. In the file the
-  turns are ordered by each segment's elapsed time from the start of the session,
-  which is good enough to read but is not sample-accurate turn-taking.
+- It appears in the live transcript only while **You** is on, which is off by
+  default, with each line labelled. Two independent recognizers give no reliable
+  relative ordering, so live lines keep the order they arrived in rather than
+  imply a precise turn order. In the file the turns are ordered by each
+  segment's elapsed time from the start of the session, which is good enough to
+  read but is not sample-accurate turn-taking.
 - Your microphone is **never played back** through the speakers, and echo
   cancellation is on so the meeting's own audio is not transcribed twice.
 - If the microphone is refused, missing, busy, or fails at any point, the panel

@@ -25,6 +25,10 @@
   Delete no longer asks first. Record after Stop starts a new session on an empty
   screen. The extension now requests `unlimitedStorage`, which adds no install
   warning, so long meetings fit in History.
+- A **You** toggle beside Clear screen shows your own speech live, each line
+  labelled `You:` or `Meeting:`, so a copied passage says who spoke. It is off by
+  default and remembered, and turning it on also turns on the microphone setting.
+  The saved file is the same either way.
 
 ## 1.0.2
 

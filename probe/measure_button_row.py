@@ -46,7 +46,7 @@ MEASURE_JS = """
   // Each group's controls must be direct children of its row and share one line.
   const groups = [['.capture-row', ['recordBtn', 'popoutBtn']],
                   ['.tabs', ['transcriptTab', 'historyTab', 'prefsBtn']],
-                  ['.view-bar .bar-actions', ['micStatusBtn', 'clearScreenBtn']]];
+                  ['.view-bar .bar-actions', ['micStatusBtn', 'youBtn', 'clearScreenBtn']]];
   const ids = groups.flatMap(([, members]) => members);
   const out = [];
   for (const id of ids) {

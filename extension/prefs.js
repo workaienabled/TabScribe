@@ -41,11 +41,14 @@ export const DEFAULTS = {
   // 2 marks preferences saved since Dark became the default (see fromStored).
   appearanceVersion: 2,
   fontSize: 15,
-  // Transcribe the microphone into the SAVED file only. On by default: a meeting
+  // Transcribe the microphone into the saved file. On by default: a meeting
   // transcript missing the user's own half is the surprising outcome. Chrome
   // still asks for microphone access on first use, and every failure path leaves
   // the meeting transcript untouched.
   includeMic: true,
+  // Show the microphone's lines live too, labelled You (the toggle beside Clear
+  // screen). Off by default: the screen shows the meeting unless asked.
+  showMic: false,
   windowWidth: 460,
   windowHeight: 780,
 };

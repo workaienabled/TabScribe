@@ -42,6 +42,14 @@ test('Medium is the default text size and all five sizes round-trip', async (t) 
   }
 });
 
+test('showing your own lines live (You) is off by default and remembered', async (t) => {
+  const { prefs, stored } = await fixture(t);
+  assert.equal((await prefs.load()).showMic, false);
+  await prefs.set({ showMic: true });
+  assert.equal(stored().showMic, true);
+  assert.equal((await prefs.load()).showMic, true);
+});
+
 test('Dark is the default appearance', async (t) => {
   const { prefs } = await fixture(t, { async get() { return {}; } });
   assert.equal((await prefs.load()).theme, 'dark');

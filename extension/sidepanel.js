@@ -22,7 +22,7 @@
 import { Transcriber, TranscriptStore, buildAudioGraph, formatClock } from './transcriber.js';
 import { applyText } from './text-edit.js';
 import * as prefs from './prefs.js';
-import { MicTranscriber, mergeTranscripts, MIC_MESSAGES, stopStream } from './mic.js';
+import { MicTranscriber, mergeTranscripts, MIC_MESSAGES, MIC_LABEL, TAB_LABEL, stopStream } from './mic.js';
 import { CaptureInfo } from './capture-info.js';
 import * as history from './history.js';
 
@@ -33,6 +33,7 @@ const el = {
   hiddenCount: document.getElementById('hiddenCount'),
   showHidden: document.getElementById('showHiddenBtn'),
   micStatus: document.getElementById('micStatusBtn'),
+  you: document.getElementById('youBtn'),
   cloudWarning: document.getElementById('cloudWarning'),
   undoBar: document.getElementById('undoBar'),
   undoLabel: document.getElementById('undoLabel'),
@@ -489,9 +490,60 @@ el.jumpLatest.addEventListener('click', () => {
   el.transcript.focus({preventScroll: true});
 });
 
-function makeRow(key, before = null) {
+/* ------------------------------------------------------- You: your own lines */
+
+/** Whether the microphone's lines are shown, labelled, beside the meeting's. */
+function showingMic() {
+  return el.you.getAttribute('aria-pressed') === 'true';
+}
+
+function setShowingMic(on) {
+  el.you.setAttribute('aria-pressed', on ? 'true' : 'false');
+}
+
+// Microphone lines have keys of their own, apart from the meeting's.
+const MIC_KEY = 'you:';
+
+// While You is on, lines keep the order they first appeared in, so a line one
+// recognizer delivers late never moves lines already on screen. Lines first
+// seen together (a restored transcript, or You just turned on) are ordered by
+// start time, as in the saved file.
+const arrival = new Map();
+let arrivals = 0;
+
+/**
+ * The lines the transcript shows, in order: the meeting's, and with You on the
+ * microphone's too, each with who spoke. `keys` holds every line of both
+ * stores, shown or not, since Clear screen hides lines of both.
+ */
+function displayRows(store) {
+  const showMic = showingMic();
+  const rows = store.liveSegments().map((seg) => ({ key: seg.key, seg, who: showMic ? TAB_LABEL : null }));
+  const mine = (mic?.store.liveSegments() ?? []).map((seg) => ({ key: MIC_KEY + seg.key, seg, who: MIC_LABEL }));
+  const keys = new Set([...rows, ...mine].map((row) => row.key));
+  for (const key of arrival.keys()) if (!keys.has(key)) arrival.delete(key);
+  if (!showMic) return { rows, keys };
+  rows.push(...mine);
+  // A stable sort: at the same instant the meeting comes first, as in the file.
+  const fresh = rows.filter((row) => !arrival.has(row.key))
+    .sort((a, b) => (a.seg.startedAt || 0) - (b.seg.startedAt || 0));
+  for (const row of fresh) arrival.set(row.key, ++arrivals);
+  rows.sort((a, b) => arrival.get(a.key) - arrival.get(b.key));
+  return { rows, keys };
+}
+
+/** Draw every line again: You changes what each line shows. */
+function rebuildTranscript() {
+  nodes.clear();
+  arrival.clear();
+  heldUpdates = false;
+  el.transcript.replaceChildren(el.empty);
+  if (lastStore) render(lastStore);
+}
+
+function makeRow(key, before = null, who = null) {
   const row = document.createElement('div');
-  row.className = 'seg';
+  row.className = who === MIC_LABEL ? 'seg you' : 'seg';
   row.dataset.key = key;
 
   const ts = document.createElement('span');
@@ -503,7 +555,15 @@ function makeRow(key, before = null) {
   const textNode = document.createTextNode('');
   txt.appendChild(textNode);
 
-  row.append(ts, txt);
+  if (who) {
+    // Real text, so a copied passage says who spoke, as the saved file does.
+    const label = document.createElement('span');
+    label.className = 'who';
+    label.textContent = `${who}: `;
+    row.append(ts, label, txt);
+  } else {
+    row.append(ts, txt);
+  }
   el.transcript.insertBefore(row, before);
   return { row, ts, txt, textNode, text: null, isFinal: null, showTs: null };
 }
@@ -541,19 +601,22 @@ function applyRow(entry, seg, showTs) {
  */
 let screenHidden = new Set();
 
-function hiddenNoticeRefresh(store) {
+function hiddenNoticeRefresh(rows) {
   const hiding = screenHidden.size > 0;
   el.hiddenNotice.hidden = !hiding;
-  if (!hiding || !store) return;
-  const words = store.liveSegments()
-    .filter((s) => screenHidden.has(s.key))
-    .reduce((n, s) => n + s.text.split(/\s+/).filter(Boolean).length, 0);
+  if (!hiding || !rows) return;
+  const words = rows
+    .filter((row) => screenHidden.has(row.key))
+    .reduce((n, row) => n + row.seg.text.split(/\s+/).filter(Boolean).length, 0);
   el.hiddenCount.textContent = `${words} ${words === 1 ? 'word' : 'words'}`;
 }
 
 function clearScreen() {
   if (!lastStore) return;
   for (const seg of lastStore.liveSegments()) screenHidden.add(seg.key);
+  // Your lines too, also while You is off, so turning it on later does not
+  // bring back what was cleared.
+  for (const seg of mic?.store.liveSegments() ?? []) screenHidden.add(MIC_KEY + seg.key);
   // Drop the rows outright: keeping them hidden would leave them selectable and
   // copyable, which is not what "cleared" means.
   for (const [key, entry] of nodes) {
@@ -815,6 +878,7 @@ function resetTranscript() {
   // Drop the DOM rows and their cached identities first, so nothing from the
   // old text can be reused when rendering resumes.
   nodes.clear();
+  arrival.clear();
   screenHidden.clear();
   heldUpdates = false;
   el.transcript.replaceChildren(el.empty);
@@ -971,11 +1035,10 @@ function render(store) {
   const sel = transcriptSelection();
   let deferred = 0;
   // Hidden keys filter the view only; Download still includes the whole store.
-  const all = store.liveSegments();
   // Restoring a newer snapshot can remove rows (for example after Delete in
   // the other view). Do not leave old DOM text selectable after it leaves the
   // store. Preserve existing nodes for every key that is still present.
-  const keys = new Set(all.map(segment => segment.key));
+  const { rows: all, keys } = displayRows(store);
   for (const [key, entry] of nodes) {
     if (!keys.has(key)) {
       if (sel && selectionDependsOn(sel, entry.row)) { deferred += 1; continue; }
@@ -984,26 +1047,26 @@ function render(store) {
     }
   }
   for (const key of screenHidden) if (!keys.has(key)) screenHidden.delete(key);
-  const segs = screenHidden.size ? all.filter((s) => !screenHidden.has(s.key)) : all;
+  const shown = screenHidden.size ? all.filter((row) => !screenHidden.has(row.key)) : all;
 
   el.empty.style.display = all.length === 0 && nodes.size === 0 ? '' : 'none';
-  el.clearScreen.disabled = segs.length === 0;
-  hiddenNoticeRefresh(store);
+  el.clearScreen.disabled = shown.length === 0;
+  hiddenNoticeRefresh(all);
   scheduleAutosave();
   scheduleHistorySave();
 
   const showTs = el.timestamps.checked;
   let previousRow = null;
 
-  for (const seg of segs) {
-    let entry = nodes.get(seg.key);
+  for (const { key, seg, who } of shown) {
+    let entry = nodes.get(key);
     if (!entry) {
       // Show may restore older rows before already-visible new speech. Insert
-      // only the missing rows in store order; never move an existing selected
+      // only the missing rows in display order; never move an existing selected
       // node or rebuild the transcript to repair its order.
       const before = previousRow ? previousRow.nextElementSibling : el.transcript.querySelector('.seg');
-      entry = makeRow(seg.key, before);
-      nodes.set(seg.key, entry);
+      entry = makeRow(key, before, who);
+      nodes.set(key, entry);
       // New speech appends after existing rows. Inserting before them only
       // happens on explicit Show/Undo, which must reveal the requested history.
       applyRow(entry, seg, showTs);
@@ -1358,6 +1421,7 @@ function applyPrefs(p) {
   el.selectToCopy.checked = p.selectToCopy;
   el.copyToast.checked = p.copyToast;
   el.includeMic.checked = p.includeMic;
+  setShowingMic(p.showMic);
   updateModeSummary();
 }
 
@@ -1394,6 +1458,7 @@ function savePrefsFromUi() {
     selectToCopy: el.selectToCopy.checked,
     copyToast: el.copyToast.checked,
     includeMic: el.includeMic.checked,
+    showMic: showingMic(),
   });
 }
 
@@ -1411,6 +1476,10 @@ prefs.onChange((diff) => {
   if (diff.autoscroll !== undefined) el.autoscroll.checked = diff.autoscroll;
   if (diff.selectToCopy !== undefined) el.selectToCopy.checked = diff.selectToCopy;
   if (diff.copyToast !== undefined) el.copyToast.checked = diff.copyToast;
+  if (diff.showMic !== undefined && diff.showMic !== showingMic()) {
+    setShowingMic(diff.showMic);
+    rebuildTranscript();
+  }
   if (diff.includeMic !== undefined) {
     el.includeMic.checked = diff.includeMic;
     // Both documents can be alive at once (sidePanel.close() is allowed to
@@ -2292,7 +2361,7 @@ async function attachMic(pending, lang, processLocally) {
       t0: transcriber?.t0 || 0,
     });
     if (!started.ok) { disableMic(started.reason, started.error); return; }
-    setMicHint('Your microphone is being transcribed into the saved file only.', false);
+    setMicHint('Your microphone is being transcribed into the saved file, and shown live when You is on.', false);
   } catch (e) {
     stopStream(res.stream);
     disableMic('failed', String(e && e.message ? e.message : e));
@@ -2364,8 +2433,8 @@ async function refreshMicPermission() {
   if (micBlocked) return state;
   showIssue('microphone');
   if (micGranted) {
-    setMicHint('Your own speech is added to the downloaded transcript only — '
-      + 'never shown live.', false);
+    setMicHint('Your own speech is added to the downloaded transcript, and shown '
+      + 'live when You is on.', false);
   } else if (state === 'denied') {
     setMicHint('Chrome is blocking the microphone for TabScribe. Allow it from the '
       + 'address-bar icon, then press Record again.', true);
@@ -2443,6 +2512,9 @@ function onMicState(state) {
  * Only this session stops trying, via micBlocked.
  */
 function onMicUpdate() {
+  // With You on, your lines are drawn as they arrive; render() schedules the saves.
+  const store = lastStore || transcriber?.store;
+  if (showingMic() && store) { render(store); return; }
   scheduleAutosave();
   scheduleHistorySave();
 }
@@ -2699,6 +2771,11 @@ el.timestamps.addEventListener('change', () => {
 });
 el.autoscroll.addEventListener('change', savePrefsFromUi);
 el.includeMic.addEventListener('change', () => {
+  // With the microphone off nothing new could appear under You, so it goes off too.
+  if (!el.includeMic.checked && showingMic()) {
+    setShowingMic(false);
+    rebuildTranscript();
+  }
   savePrefsFromUi();
   if (el.includeMic.checked) {
     // A deliberate re-tick is the user asking to try again.
@@ -2727,6 +2804,19 @@ el.includeMic.addEventListener('change', () => {
 });
 el.micGrant.addEventListener('click', openMicPermissionPage);
 el.clearScreen.addEventListener('click', clearScreen);
+el.you.addEventListener('click', () => {
+  const on = !showingMic();
+  setShowingMic(on);
+  rebuildTranscript();
+  if (on && !el.includeMic.checked) {
+    // Nothing the microphone did not capture can be shown: You turns it on.
+    // The setting's own handler saves both and attaches a running microphone.
+    el.includeMic.checked = true;
+    el.includeMic.dispatchEvent(new Event('change'));
+  } else {
+    savePrefsFromUi();
+  }
+});
 el.showHidden.addEventListener('click', showHidden);
 // The indicator is only actionable in the state that has an action: no grant yet.
 el.micStatus.addEventListener('click', () => {

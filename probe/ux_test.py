@@ -304,7 +304,7 @@ def shell(ui):
         ui.size(w, 620)
         fit = ui.js("""(() => {
           const rows = [['recordBtn','popoutBtn'], ['transcriptTab','historyTab','prefsBtn'],
-                        ['micStatusBtn','clearScreenBtn']];
+                        ['micStatusBtn','youBtn','clearScreenBtn']];
           const rect = id => document.getElementById(id).getBoundingClientRect();
           const all = rows.flat().map(rect);
           return {oneRow: rows.every(ids => { const rs = ids.map(rect);

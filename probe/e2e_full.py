@@ -280,7 +280,7 @@ def main():
         chrome.wait_for_js(panel_sid, "!!document.getElementById('recordBtn')", timeout=30)
 
         print("\n=== UI SURFACE ===", flush=True)
-        for ctrl in ["recordBtn", "micStatusBtn", "popoutBtn", "historyTab", "prefsBtn", "clearScreenBtn", "langSel", "localOnly"]:
+        for ctrl in ["recordBtn", "micStatusBtn", "youBtn", "popoutBtn", "historyTab", "prefsBtn", "clearScreenBtn", "langSel", "localOnly"]:
             checks.add(f"control present: {ctrl}",
                        chrome.evaluate(panel_sid, f"!!document.getElementById('{ctrl}')", await_promise=False))
         checks.add('Copy toolbar button is removed rather than hidden',

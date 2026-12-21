@@ -35,6 +35,12 @@
   absence is intentional, not a missing roadmap feature. History, which the
   founder asked for after this request, lists recorded sessions with Download and
   Delete only; it is not a library with search, renaming or folders.
+- Show the user's own speech live only behind an on-screen **You** toggle, off
+  by default. The founder: “have a toggle on the screen that shows/hides the
+  transcript of what the user is saying to the microphone real time as well, and
+  keep it off by default”. Lines are labelled `You:` and `Meeting:`, the labels
+  the saved file already uses. The toggle changes the screen only; the saved file
+  is the same either way.
 - Keep History local. The founder: “I want the history to be local on the user's
   browser”. Sessions stay in the browser profile's extension storage, are never
   synced or uploaded, and are removed when TabScribe is uninstalled.

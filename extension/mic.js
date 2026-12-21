@@ -3,7 +3,8 @@
  *
  * The product records the meeting from the tab. That misses the one voice the tab
  * never carries: the user's own. This module transcribes the microphone into a
- * SEPARATE store that is merged in only when the transcript is downloaded.
+ * SEPARATE store, merged into the downloaded transcript, and shown on screen
+ * only while the user has You turned on.
  *
  * Three rules define it, and every one of them is a deliberate constraint:
  *
@@ -14,10 +15,10 @@
  *     a second SpeechRecognition runs concurrently with the tab-audio one without
  *     disturbing it (bothRunning: true, no errors).
  *
- *  2. It never reaches the live view. The user asked for the mic in the saved
- *     file only, and that is also the honest choice: two independent recognizers
- *     produce no reliable relative ordering, so interleaving them on screen would
- *     imply a turn-taking accuracy this cannot deliver.
+ *  2. It reaches the live view only on request: the You toggle, off by default.
+ *     Two independent recognizers produce no reliable relative ordering, so on
+ *     screen each line is labelled and keeps the place it arrived in, rather
+ *     than implying a turn-taking accuracy this cannot deliver.
  *
  *  3. It never touches the speakers. The mic stream feeds recognition only —
  *     monitoring it would echo the user's own voice back at them.

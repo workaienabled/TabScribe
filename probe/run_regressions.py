@@ -37,6 +37,7 @@ CASES += [
     ('ux-bare-shell', ['bare_shell_test.py'], {}),
     ('ux-delete-control', ['delete_control_test.py'], {}),
     ('ux-history', ['history_test.py'], {}),
+    ('ux-you', ['you_test.py'], {}),
     ('error-paths', ['error_paths_test.py'], {}),
     ('capture-errors', ['capture_errors_test.py'], {}),
     ('output-errors', ['output_errors_test.py'], {}),

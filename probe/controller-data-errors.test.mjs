@@ -70,7 +70,8 @@ function dataController({ meeting = '', microphone = '', includeMic = true, save
       h.lastStore = store;
       el.transcript.textContent = store.liveSegments()
         .filter(s => !h.screenHidden.has(s.key)).map(s => s.text).join(' ');
-      h.hiddenNoticeRefresh(store);
+      // The rows render() draws: with You off, the meeting's lines.
+      h.hiddenNoticeRefresh(store.liveSegments().map(seg => ({ key: seg.key, seg })));
       h.scheduleHistorySave();
     },
     ...extra,

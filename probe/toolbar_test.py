@@ -123,7 +123,7 @@ def icon_actions(ui):
     ui.check('the transcript bar puts status first, then the microphone and Clear screen; '
              'Download and Delete live in History',
              top['order'] == ['status', 'bar-actions']
-             and top['actionOrder'] == ['micStatusBtn', 'clearScreenBtn'],
+             and top['actionOrder'] == ['micStatusBtn', 'youBtn', 'clearScreenBtn'],
              [top['order'], top['actionOrder']])
     ui.check('the footer bar is gone entirely',
              top['footerGone'] is True, top['footerGone'])

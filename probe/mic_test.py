@@ -119,8 +119,9 @@ def mic_flow(ui):
     # surprising outcome. Isolation is what makes that safe, and every failure
     # path is asserted in mic_permission_test.py.
     ui.check('the microphone is ON by default', state['checked'] is True, state)
-    ui.check('the option states that it affects the saved file only',
-             'saved' in state['hint'].lower() or 'download' in state['hint'].lower(), state['hint'])
+    ui.check('the option states that it affects the saved file, and that You shows it live',
+             ('saved' in state['hint'].lower() or 'download' in state['hint'].lower())
+             and 'live when you is on' in state['hint'].lower(), state['hint'])
 
     # --- a real microphone session ------------------------------------------
     # Drive the real MicTranscriber against the fake device, then assert on the

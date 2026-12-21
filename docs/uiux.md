@@ -68,6 +68,34 @@ Measured on Chrome 159 with a listening status, the transcript keeps 200px at
 `probe/measure_button_row.py` assert one line per row, the 28px targets and no
 horizontal overflow from 280px up.
 
+## You: your own lines on screen
+
+The founder asked for an on-screen toggle, off by default, that shows what the
+user says into the microphone live, with lines marked `You:` and `Meeting:`.
+**You** sits in the transcript bar between the microphone indicator and Clear
+screen, as a 28px text button with `aria-pressed`; on reads from its outline
+and fill as well as its colour. The choice is a remembered preference
+(`showMic`).
+
+- **Labels are text.** Each line starts with a `Meeting: ` or `You: ` span, so
+  a copied passage says who spoke, as the saved file does. Labels are muted and
+  `You:` uses the accent colour; the speech keeps one colour. With You off,
+  lines are drawn as before, without labels.
+- **Arrival order.** The two recognizers deliver independently, so a line can
+  arrive after a later one from the other side. Lines keep the order they first
+  appeared in, and a late line is added at the end rather than moving lines
+  already on screen, which could move a selected passage. Lines first seen
+  together, after a restore or when You is turned on, are ordered by start
+  time, as in the file. Turning You on or off redraws the transcript; it is an
+  explicit action, like Show.
+- **Display only.** The saved file is the same with You on or off:
+  `probe/you_test.py` downloads it both ways and compares the bytes.
+- **Coupled to the microphone setting.** Only what the microphone captured can
+  be shown, so turning You on also turns on Include my microphone, and turning
+  that off turns You off.
+- **Clear screen** hides your lines too, including those not shown while You
+  was off, so turning You on later does not bring back cleared text.
+
 ## History replaces Download and Delete on the transcript
 
 The founder asked for a History of recordings in place of the Download and
@@ -552,7 +580,8 @@ copy check no longer demands total silence on success.
 
 Optional, on by default, and deliberately isolated in `extension/mic.js`. A
 second `SpeechRecognition` transcribes the microphone into its own store, merged
-into the download only. `probe/spike_mic.py` measured the premise first on Chrome
+into the download, and shown live only while You is on (see "You: your own
+lines on screen"). `probe/spike_mic.py` measured the premise first on Chrome
 151: two recognizers run concurrently and starting the second does not disturb
 the first. Ordering uses each segment's elapsed offset; both sides are labelled.
 Any failure stops the microphone for that session and leaves the meeting
