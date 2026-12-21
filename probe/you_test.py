@@ -189,7 +189,7 @@ def live_lines(ui, downloads):
     ui.check('You changes only the screen: the file is byte-identical either way', without == with_you, without)
 
 
-def remembered(ui):
+def remembered(ui, downloads):
     you(ui, True)
     reload(ui)
     ui.check('a reopened panel keeps You on and labels the restored lines',
@@ -203,6 +203,11 @@ def remembered(ui):
     rows = ui.js(ROWS)
     ui.check('a line recorded after reopening goes after the restored lines',
              rows[-1] == 'Meeting: Back after reopening.' and rows[0] == 'Meeting: Welcome everyone.', rows)
+    text = ui.download_and_read(downloads)
+    ui.check('the saved file keeps a recording continued after reopening in order',
+             text.split('\n') == ['Meeting: Welcome everyone.', 'You: Thanks for having me.',
+                                   'Meeting: First item is the budget.', 'You: I have the numbers.',
+                                   'You: Second point.', 'Meeting: Back after reopening.'], text)
 
 
 def coupling(ui):
@@ -241,7 +246,7 @@ if __name__ == '__main__':
             boot(ui)
             default_off(ui)
             live_lines(ui, downloads)
-            remembered(ui)
+            remembered(ui, downloads)
             coupling(ui)
             clearing(ui)
     except Exception:

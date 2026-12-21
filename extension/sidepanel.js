@@ -2073,7 +2073,9 @@ async function start({ gesture = false, allowMic = false } = {}) {
       if (graph.ctx.state !== 'running') throw new Error('Chrome kept tab audio suspended. Click Record to retry audio playback.');
     }
 
-    transcriber.start(graph.track, { lang, processLocally: localOnly });
+    // The session's clock: the microphone shares it, and the file orders both
+    // channels by it, also when this Start continues an earlier recording.
+    transcriber.start(graph.track, { lang, processLocally: localOnly, t0: session?.startedAt });
 
     setRecording(true);
     el.record.disabled = false;

@@ -374,7 +374,13 @@ export class Transcriber {
     }
   }
 
-  start(track, { lang = 'en-US', processLocally = true, isRestart = false } = {}) {
+  /**
+   * Start recognizing `track`. Lines are stamped with the time since `t0`: a
+   * Start that continues a session passes the session's start, so lines
+   * recorded after a view switch or a reopened panel come after the earlier
+   * ones in time order. Without it the clock starts now. A restart keeps it.
+   */
+  start(track, { lang = 'en-US', processLocally = true, isRestart = false, t0 = null } = {}) {
     const SR = getSpeechRecognition();
     if (!SR) throw new Error('SpeechRecognition is not available in this browser.');
 
@@ -390,7 +396,7 @@ export class Transcriber {
     // after Stop must get fresh keys too, or it overwrites the previous session.
     this.store.newEpoch();
     if (!isRestart) {
-      this.t0 = Date.now();
+      this.t0 = Number.isFinite(t0) ? t0 : Date.now();
       this.restarts = 0;
       this.failedRestarts = 0;
       this.stopping = false;

@@ -583,7 +583,8 @@ second `SpeechRecognition` transcribes the microphone into its own store, merged
 into the download, and shown live only while You is on (see "You: your own
 lines on screen"). `probe/spike_mic.py` measured the premise first on Chrome
 151: two recognizers run concurrently and starting the second does not disturb
-the first. Ordering uses each segment's elapsed offset; both sides are labelled.
+the first. Ordering uses each segment's elapsed time from the start of its
+session, also across a view switch or a reopened panel; both sides are labelled.
 Any failure stops the microphone for that session and leaves the meeting
 transcript untouched.
 

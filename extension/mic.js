@@ -434,10 +434,11 @@ export class MicTranscriber {
 /**
  * Merge tab and microphone transcripts for the saved file.
  *
- * Ordering is by each segment's elapsed offset from its own session start. Both
- * recognizers are started within the same Start, so those clocks share an origin
- * closely enough to order turns; they are not sample-accurate, and nothing here
- * pretends otherwise.
+ * Ordering is by each segment's elapsed time from the start of its History
+ * session: the microphone is stamped on the meeting's clock, and every Start of
+ * the session uses the same origin. Stamps mark when a recognizer first reported
+ * a line, which orders turns well enough to read; they are not sample-accurate,
+ * and nothing here pretends otherwise.
  *
  * With no microphone text this returns the tab transcript unchanged, byte for
  * byte, so the ordinary path cannot be altered by this feature being present.

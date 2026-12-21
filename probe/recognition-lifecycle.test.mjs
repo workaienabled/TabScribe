@@ -247,3 +247,14 @@ test('a shorter final before Stop is still authoritative', (t) => {
   rec.onresult({ resultIndex: 0, results: [result('So we agreed.', true)] });
   assert.equal(h.transcriber.store.toText(), 'So we agreed.');
 });
+
+test('a Start that continues a session stamps lines on the session clock', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 50_000 });
+  const h = harness(t);
+  h.transcriber.start(h.track, { processLocally: true, t0: 20_000 });
+  const rec = h.instances[0];
+  rec.onstart();
+  rec.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: 'Back again.' }], { isFinal: true })] });
+  assert.equal(h.transcriber.t0, 20_000);
+  assert.equal(h.transcriber.store.liveSegments()[0].startedAt, 30_000);
+});
