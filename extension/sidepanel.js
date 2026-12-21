@@ -50,15 +50,12 @@ const el = {
   micHint: document.getElementById('micHint'),
   micGrant: document.getElementById('micGrantBtn'),
   prefsBtn: document.getElementById('prefsBtn'),
-  transcriptTab: document.getElementById('transcriptTab'),
+  historyBtn: document.getElementById('historyBtn'),
   transcriptView: document.getElementById('transcriptView'),
-  historyTab: document.getElementById('historyTab'),
   historyView: document.getElementById('historyView'),
   historyList: document.getElementById('historyList'),
   historyEmpty: document.getElementById('historyEmpty'),
   historyItem: document.getElementById('historyItemTemplate'),
-  recordLabel: document.getElementById('recordLabel'),
-  liveBadge: document.getElementById('liveBadge'),
   theme: document.getElementById('themeSel'),
   fontSize: document.getElementById('fontSizeSel'),
   prefsPanel: document.getElementById('prefsPanel'),
@@ -89,7 +86,6 @@ const captureInfo = new CaptureInfo({
   title: document.getElementById('captureTabTitle'),
   site: document.getElementById('captureTabSite'),
   audio: document.getElementById('captureAudio'),
-  heading: document.getElementById('sourceTitle'),
 });
 
 // This same document serves both the side panel and the pop-out window; ?view=window
@@ -206,8 +202,7 @@ const SWITCH_HANDOFF_WAIT_MS = 20000;
  * survives the document swap the switch itself causes. Four attempts at fixing
  * "recording stops when I switch back" each fixed a cause the harness could
  * reproduce and missed the one the user hit; this exists so the next report can
- * carry facts. The panel does not show it; read it from the panel's devtools
- * console with chrome.storage.session.get('switchLog').
+ * carry facts. Read from the gear panel, under "Last view switch".
  */
 const SWITCH_LOG_KEY = 'switchLog';
 const SWITCH_LOG_MAX = 40;
@@ -347,14 +342,6 @@ function setState(state) {
   el.captureHelp.hidden = state !== 'listening';
   updateModeSummary();
   refreshRecordTitle();
-  refreshLive();
-}
-
-/** LIVE while the toggle is pressed and recognition is listening or restarting. */
-function refreshLive() {
-  const recording = el.record.getAttribute('aria-pressed') === 'true';
-  const live = recording && ['listening', 'restarting'].includes(el.dot.dataset.state);
-  el.liveBadge.hidden = !live;
 }
 
 /**
@@ -595,7 +582,7 @@ function applyRow(entry, seg, showTs) {
 /**
  * Segment keys hidden from the VIEW only.
  *
- * Delete removes text from the store, so it leaves the download too.
+ * The gear's Delete removes text from the store, so it leaves the download too.
  * This is the other thing people want: clear the screen to stop scrolling
  * through an hour of meeting, while the file you download at the end still has
  * all of it. The store is never touched here — only what render() draws.
@@ -1343,7 +1330,7 @@ function onModelProgress(info, code = el.lang.value) {
         title: 'On-device model not available',
         body: info.phase === 'unsupported'
           ? 'This browser does not expose on-device speech recognition. Use a current Google Chrome build with that feature enabled.'
-          : `Chrome has no on-device model for ${lang} on this device. Choose another language, or turn off On-device only, in Settings.`,
+          : `Chrome has no on-device model for ${lang} on this device.`,
         state: 'Unavailable',
         phase: 'failed',
         hint: false,
@@ -1351,8 +1338,10 @@ function onModelProgress(info, code = el.lang.value) {
       // There is nothing to fetch, so offering to fetch it would be a lie.
       el.downloadModel.hidden = true;
       el.retryModel.hidden = true;
-      // The remedies live in Settings. Settings is a separate view, so opening it
-      // here would hide this explanation; the text names where to go instead.
+      // The remedies (pick another language, untick "On-device only") live in the
+      // preferences group, so open it rather than describing controls the user
+      // cannot see.
+      if (el.prefsPanel.hidden) setPrefsOpen(true);
       break;
 
     default:
@@ -1433,29 +1422,26 @@ function applyPrefs(p) {
   el.copyToast.checked = p.copyToast;
   el.includeMic.checked = p.includeMic;
   setShowingMic(p.showMic);
+  setPrefsOpen(p.prefsOpen, { save: false });
   updateModeSummary();
 }
 
-/**
- * Show the Transcript or the Settings view. The panel always opens on the
- * transcript: Settings replaces it rather than sharing the height, so a panel
- * that reopened on Settings would hide the meeting.
- */
-const VIEWS = () => [[el.transcriptTab, el.transcriptView], [el.historyTab, el.historyView],
-  [el.prefsBtn, el.prefsPanel]];
-
-function showView(tab) {
-  for (const [button, view] of VIEWS()) {
-    const selected = button === tab;
-    button.setAttribute('aria-selected', String(selected));
-    button.tabIndex = selected ? 0 : -1;
-    view.hidden = !selected;
-  }
-  if (tab === el.historyTab) void refreshHistory();
+/** Show or hide the preferences group. */
+function setPrefsOpen(open, { save = true } = {}) {
+  el.prefsPanel.hidden = !open;
+  el.prefsBtn.setAttribute('aria-expanded', String(!!open));
+  if (save) prefs.set({ prefsOpen: !!open });
 }
 
-function setPrefsOpen(open) {
-  showView(open ? el.prefsBtn : el.transcriptTab);
+/**
+ * Show History in place of the transcript, or the transcript again. Recording
+ * carries on meanwhile, and a reopened panel always starts on the transcript.
+ */
+function setHistoryOpen(open) {
+  el.historyView.hidden = !open;
+  el.transcriptView.hidden = open;
+  el.historyBtn.setAttribute('aria-expanded', String(open));
+  if (open) void refreshHistory();
 }
 
 /** Persist whatever the controls currently say. */
@@ -1501,6 +1487,7 @@ prefs.onChange((diff) => {
       setMicHint('Microphone off. Your own speech will not be added to the saved file.', false);
     }
   }
+  if (diff.prefsOpen !== undefined) setPrefsOpen(diff.prefsOpen, { save: false });
   updateModeSummary();
 });
 
@@ -1513,10 +1500,10 @@ function fatalRecognitionMessage(code, message = '') {
   };
   const remedies = {
     'language-not-supported': processLocally
-      ? `Chrome could not use on-device recognition for language ${lang}. Press Record to check the model again, or choose another language in Settings.`
-      : `Chrome's cloud service could not recognize language ${lang}. Choose another language in Settings, then press Record.`,
+      ? `Chrome could not use on-device recognition for language ${lang}. Press Record to check the model again, or choose another language in Preferences.`
+      : `Chrome's cloud service could not recognize language ${lang}. Choose another language in Preferences, then press Record.`,
     'not-allowed': 'Chrome denied speech recognition. Check permissions for TabScribe and any browser policy, then press Record to retry.',
-    'service-not-allowed': 'Chrome refused the selected speech service. Check browser policy or choose another recognition mode in Settings, then press Record.',
+    'service-not-allowed': 'Chrome refused the selected speech service. Check browser policy or choose another recognition mode in Preferences, then press Record.',
     'audio-capture': 'Speech recognition lost its audio input. Click the TabScribe toolbar icon on the meeting tab, then press Record.',
     'network': 'The speech service connection failed. Check your connection, then press Record to retry.',
     'bad-grammar': 'Chrome rejected the speech recognition configuration. Reload TabScribe after downloading your transcript.',
@@ -1594,11 +1581,9 @@ function ensureTranscriber() {
 function setRecording(on) {
   el.record.setAttribute('aria-pressed', on ? 'true' : 'false');
   el.record.setAttribute('aria-label', on ? 'Stop recording' : 'Start recording');
-  el.recordLabel.textContent = on ? 'Stop' : 'Record';
   el.record.title = on
     ? 'Stop recognition and save the session to History'
     : 'Start transcribing this tab';
-  refreshLive();
   // The session being recorded offers Download only.
   void refreshHistory();
 }
@@ -2057,7 +2042,7 @@ async function start({ gesture = false, allowMic = false } = {}) {
         if (model.availability === 'unsupported') {
           throw new Error(
             'This Chrome build does not expose on-device speech recognition. ' +
-            'Use a current Google Chrome build with on-device speech enabled, or explicitly choose cloud recognition in Settings.'
+            'Use a current Google Chrome build with on-device speech enabled, or explicitly choose cloud recognition in Preferences.'
           );
         }
         throw new Error(
@@ -2537,10 +2522,10 @@ function disableMic(reason, error = '') {
   const message = MIC_MESSAGES[reason] || MIC_MESSAGES.failed;
   setMicHint(`${message} The meeting transcript is unaffected.`, true);
   const remedy = reason === 'no-device'
-    ? 'Connect a microphone, then turn the microphone off and on in Settings to retry.'
+    ? 'Connect a microphone, then turn the microphone off and on in Preferences to retry.'
     : reason === 'device-busy'
-      ? 'Close other apps using the microphone, then turn the microphone off and on in Settings to retry.'
-      : 'To retry, turn the microphone off and on in Settings.';
+      ? 'Close other apps using the microphone, then turn the microphone off and on in Preferences to retry.'
+      : 'To retry, turn the microphone off and on in Preferences.';
   showIssue('microphone', `${el.micHint.textContent} ${remedy}`);
   setMicIndicator(micGranted ? 'granted' : 'unknown');
   if (error) console.warn('TabScribe microphone:', reason, error);
@@ -2736,22 +2721,10 @@ el.popout.addEventListener('click', () => {
 });
 el.downloadModel.addEventListener('click', downloadModelNow);
 el.retryModel.addEventListener('click', retryModel);
-el.transcriptTab.addEventListener('click', () => setPrefsOpen(false));
-el.historyTab.addEventListener('click', () => showView(el.historyTab));
-el.transcriptTab.parentElement.addEventListener('keydown', (event) => {
-  const tabs = VIEWS().map(([tab]) => tab);
-  const at = tabs.indexOf(document.activeElement);
-  if (at < 0) return;
-  const next = { ArrowRight: tabs[(at + 1) % tabs.length], ArrowLeft: tabs[(at - 1 + tabs.length) % tabs.length],
-    Home: tabs[0], End: tabs[tabs.length - 1] }[event.key];
-  if (!next) return;
-  event.preventDefault();
-  showView(next);
-  next.focus();
-});
+el.historyBtn.addEventListener('click', () => setHistoryOpen(el.historyView.hidden));
 el.prefsBtn.addEventListener('click', (event) => {
   const opening = el.prefsPanel.hidden;
-  setPrefsOpen(true);
+  setPrefsOpen(opening);
   // Keyboard and assistive-tech activation enters the disclosed settings.
   // Pointer activation leaves the user's transcript selection alone.
   if (opening && event.detail === 0) {
@@ -2768,12 +2741,15 @@ for (const control of [el.theme, el.fontSize]) {
 }
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
-  // Escape returns from History or Settings to the transcript, with focus on
-  // the tab that was open, so Enter goes straight back.
-  for (const tab of [el.historyTab, el.prefsBtn]) {
-    if (tab.getAttribute('aria-selected') !== 'true') continue;
-    showView(el.transcriptTab);
-    tab.focus();
+  // Escape closes History, then Preferences, one at a time, and leaves focus on
+  // the control that opened it, so Enter opens it again.
+  if (!el.historyView.hidden) {
+    setHistoryOpen(false);
+    el.historyBtn.focus();
+    event.preventDefault();
+  } else if (!el.prefsPanel.hidden) {
+    setPrefsOpen(false);
+    el.prefsBtn.focus();
     event.preventDefault();
   }
 });
@@ -2906,8 +2882,8 @@ async function init() {
   // below would run against defaults rather than the user's chosen values.
   prefs.onError(({ operation, error }) => {
     showIssue(`prefs-${operation}`, error ? operation === 'load'
-      ? `Saved preferences could not be loaded: ${error}. Defaults are in use with the microphone kept off for safety; check Settings before recording.`
-      : `Settings could not be saved: ${error}. This view uses your choices, but they may reset when reopened. Change a setting to retry.`
+      ? `Saved preferences could not be loaded: ${error}. Defaults are in use with the microphone kept off for safety; check Preferences before recording.`
+      : `Preferences could not be saved: ${error}. This view uses your choices, but they may reset when reopened. Change a preference to retry.`
       : '');
     // A later write re-read the saved values successfully: the controls were
     // showing the safety fallback, so bring them back to what the user saved

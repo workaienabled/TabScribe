@@ -167,42 +167,45 @@ def review(ui):
     ui.check('handing the tab over drops the pending Undo',
              ui.js("document.getElementById('undoBar').hidden"))
 
-    # Earlier versions stored whether Preferences was open. Settings is a view of
-    # its own now, and the panel opens on the transcript whatever was stored.
+    # Clear collapses Preferences as a consequence, not as a stored choice.
     ui.js("chrome.storage.local.set({prefs: {prefsOpen: true}})")
     ui.chrome.send('Page.reload', session_id=ui.sid)
     ui.chrome.wait_for_js(ui.sid, "document.getElementById('status').textContent.length > 0")
-    opened = ui.js("({settings: !document.getElementById('prefsPanel').hidden, transcript: !document.getElementById('transcriptView').hidden})")
-    ui.check('a stored open-Preferences flag from an earlier version does not open Settings',
-             opened == {'settings': False, 'transcript': True}, opened)
+    ui.fixture(2)
+    ui.capture_store()
+    ui.delete_transcript()
+    time.sleep(.4)
+    stored = ui.js("(async () => (await chrome.storage.local.get('prefs')).prefs.prefsOpen)()")
+    ui.check('Deleting a session does not rewrite the stored Preferences-open choice', stored is True, stored)
 
     # Optional panels must never push the core controls off-screen: Record, and
-    # the History tab that leads to Download. Settings replaces the transcript
-    # view, so the model notice is the optional panel that can share it.
+    # the History button that leads to Download.
     ui.size(320, 380)
     ui.js("""(() => {
-      document.getElementById('transcriptTab').click();
       document.getElementById('modelPanel').hidden = false;
+      const p = document.getElementById('prefsPanel');
+      p.hidden = false;
+      document.getElementById('prefsBtn').setAttribute('aria-expanded', 'true');
     })()""")
     time.sleep(.3)
     fits = ui.js("""(() => {
       const box = id => { const r = document.getElementById(id).getBoundingClientRect();
         return {top: r.top, bottom: r.bottom}; };
-      return {record: box('recordBtn'), history: box('historyTab'), viewport: innerHeight};
+      return {record: box('recordBtn'), history: box('historyBtn'), viewport: innerHeight};
     })()""")
-    ui.check('Record and the History tab stay on screen with the model notice open in a short window',
+    ui.check('Record and History stay on screen with both optional panels open in a short window',
              all(fits[k]['top'] >= 0 and fits[k]['bottom'] <= fits['viewport'] + 1 for k in ('record', 'history')),
              fits)
 
     # Failure messages must name controls that exist.
     labels = ui.js("""(() => {
-      const rows = [...document.querySelectorAll('.controls')];
-      return {rows: rows.length,
-              save: rows.some(row => /\\bSave\\b/.test(row.innerText + ' ' +
+      const row = document.querySelector('.controls');
+      return {rows: document.querySelectorAll('.controls').length,
+              save: /\\bSave\\b/.test(row.innerText + ' ' +
                 [...row.querySelectorAll('[aria-label]')]
-                  .map(e => e.getAttribute('aria-label')).join(' ')))};
+                  .map(e => e.getAttribute('aria-label')).join(' '))};
     })()""")
-    ui.check('no control is named Save', labels['rows'] == 2 and not labels['save'], labels)
+    ui.check('no control is named Save', labels['rows'] == 1 and not labels['save'], labels)
 
     # The only irreversible control in the undo bar must say what it does.
     ui.check('Discard recovery copy is named for its effect',

@@ -44,7 +44,7 @@ function controller(t, { respond = () => undefined, availability = async () => '
     'claimHandoff', 'restoreStoredTranscript', 'ensureTranscriber', 'fatalRecognitionMessage', 'listeningStatus',
     'popOut', 'backToSidebar', 'releaseForTransfer', 'recoverTransfer', 'reclaimAfterSwitch',
     'start', 'stop', 'teardown', 'armCapture', 'armCaptureAttempt', 'workerRequest', 'replyIsStale',
-    'setRecording', 'refreshLive', 'setStatus', 'setState', 'showIssue', 'flushAutosave', 'scheduleAutosave',
+    'setRecording', 'setStatus', 'setState', 'showIssue', 'flushAutosave', 'scheduleAutosave',
     'requestMicStream', 'attachMic', 'disableMic', 'onMicState', 'onMicUpdate', 'setMicHint',
     'setMicIndicator', 'refreshMicPermission', 'onMicGrantReported', 'langName', 'showModelPanel', 'hideModelPanel',
     'startModelTimer', 'stopModelTimer', 'onModelProgress', 'onPageHide', 'restoreAutosave',
@@ -71,7 +71,7 @@ function controller(t, { respond = () => undefined, availability = async () => '
     'empty', 'jumpLatest', 'undoBar', 'lang', 'localOnly', 'includeMic', 'micHint',
     'micStatus', 'micGrant', 'prefsPanel', 'modelPanel', 'modelTitle', 'modelBody',
     'modelState', 'modelHint', 'modelActions', 'modelElapsed', 'downloadModel', 'retryModel',
-    'captureHelp', 'recordLabel', 'liveBadge'].map(name => [name, element()]));
+    'captureHelp'].map(name => [name, element()]));
   el.lang.value = 'en-US'; el.prefsPanel.hidden = el.modelPanel.hidden = el.issues.hidden = true;
   const makeStream = () => {
     const track = { readyState: 'live', addEventListener() {}, stop() { this.readyState = 'ended'; } };
@@ -174,7 +174,7 @@ for (const [name, reason, remedy] of [
   ['NotReadableError', 'device-busy', /close.*(apps|applications).*microphone/i],
   ['NotAllowedError', 'denied', /allow.*(address-bar|settings)/i],
 ]) {
-  test(`microphone acquisition ${name} is visible outside Settings while meeting continues`, async t => {
+  test(`microphone acquisition ${name} is visible outside Preferences while meeting continues`, async t => {
     const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
       mediaDevices: { getUserMedia: async () => { throw new DOMException('Device unavailable', name); } },
@@ -191,7 +191,7 @@ for (const [name, reason, remedy] of [
     assert.equal(c.el.issues.hidden, false, 'acquisition errors need a visible alert');
     assert.ok(c.h.issues.get('microphone').includes(MIC_MESSAGES[reason]));
     assert.match(c.h.issues.get('microphone'), remedy);
-    assert.match(c.h.issues.get('microphone'), /off and on in Settings/);
+    assert.match(c.h.issues.get('microphone'), /off and on in Preferences/);
     assert.equal(c.el.micStatus.dataset.state, 'error');
     assert.ok(c.el.micStatus.getAttribute('aria-label').includes(MIC_MESSAGES[reason]));
     await c.h.refreshMicPermission();

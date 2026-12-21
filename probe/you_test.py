@@ -112,8 +112,8 @@ def you(ui, on):
 def default_off(ui):
     ui.check('You is on screen, beside Clear screen, and off by default',
              ui.js(PRESSED) == 'false'
-             and ui.js("document.getElementById('youBtn').closest('.bar-actions')"
-                       " === document.getElementById('clearScreenBtn').closest('.bar-actions')")
+             and ui.js("document.getElementById('youBtn').nextElementSibling === document.getElementById('clearScreenBtn')"
+                       " && document.getElementById('youBtn').parentElement.classList.contains('controls')")
              and ui.js(STORED).get('showMic') is not True)
 
 
@@ -216,10 +216,10 @@ def coupling(ui):
     ui.js("document.getElementById('includeMic').click()")
     time.sleep(.3)
     stored = ui.js(STORED)
-    ui.check('turning the microphone off in Settings turns You off',
+    ui.check('turning the microphone off in Preferences turns You off',
              ui.js(PRESSED) == 'false' and stored.get('includeMic') is False and stored.get('showMic') is False,
              stored)
-    ui.js("document.getElementById('transcriptTab').click()")
+    ui.js("document.getElementById('prefsBtn').click()")
     you(ui, True)
     stored = ui.js(STORED)
     ui.check('turning You on turns the microphone setting back on',
@@ -248,15 +248,18 @@ def your_lines_alone(ui):
     ui.js("document.getElementById('recordBtn').click()")
     ui.chrome.wait_for_js(ui.sid, f"recognizers.filter(r => r.who === 'mic').length > {mics}"
                           " && /Listening/.test(document.getElementById('status').textContent)", timeout=10)
-    for i in range(30):
+    for i in range(60):
         say(ui, 'mic', f'My own point number {i}, while the meeting stays silent.')
-    settle(ui, 'number 29')
+    settle(ui, 'number 59')
     ui.js("document.getElementById('transcript').scrollTop = 0")
     time.sleep(.4)
-    shown = ui.js("({ rows: document.querySelectorAll('#transcript .seg').length,"
-                  " jump: !document.getElementById('jumpLatestBtn').hidden })")
+    # The check means nothing unless the lines overflow the transcript.
+    shown = ui.js("(() => { const t = document.getElementById('transcript');"
+                  " return { rows: t.querySelectorAll('.seg').length,"
+                  " overflow: t.scrollHeight > t.clientHeight,"
+                  " jump: !document.getElementById('jumpLatestBtn').hidden }; })()")
     ui.check('Back to live is offered when your own lines alone fill the view',
-             shown['rows'] == 30 and shown['jump'], shown)
+             shown['rows'] == 60 and shown['overflow'] and shown['jump'], shown)
     ui.js("document.getElementById('jumpLatestBtn').click()")
     time.sleep(.4)
     end = ui.js("(() => { const t = document.getElementById('transcript');"

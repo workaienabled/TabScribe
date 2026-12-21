@@ -40,42 +40,38 @@ navigation, and recovery. `probe/focus_test.py` checks the meeting copy/download
 flow against real clipboard contents and downloaded files. Audio WER suites remain
 separate. Logs go to `artifacts/uiux/`.
 
-## Capture row and tabs
+## One toolbar, with History and You
 
-This section describes the current layout. The toolbar sections that follow record
-the single-row layout it replaced.
+The panel keeps the single row of controls from before the dark look: Record,
+the microphone indicator, Window and the gear at the left; You, Clear screen
+and History at the right, History set apart by a divider. A separate capture
+row with Transcript, History and Settings tabs was tried with the dark look,
+and the founder kept the single row: “Seeing it in action, I like our minimal
+layout better for our usecase.”
 
-The panel has three bands above the transcript:
+- **History takes the transcript's place.** The History button shows the list
+  instead of the transcript, so a long list never pushes the transcript under
+  its floor, and recording carries on underneath. `aria-expanded` and the
+  accent outline mark it open, as they mark the gear. The panel always opens
+  on the transcript; whether History was open is not stored.
+- **Preferences open in place** under the toolbar, as before, and that choice
+  is remembered. The panel gives up height and scrolls in a short window.
+- **Escape** closes History first, then Preferences, and leaves focus on the
+  button that opened it, so Enter opens it again.
 
-- **Capture row.** Record/Stop, the source tab's title under a small "This tab"
-  label, and Window/Sidebar. A red LIVE badge sits beside that label while speech
-  recognition is listening. The title is shortened with an ellipsis and its tooltip
-  holds it whole, so the row stays one line at 280px; the Window/Sidebar word is
-  never hidden.
-- **Transcript, History and Settings tabs.** History and Settings replace the
-  transcript while open instead of pushing it down, so opening them can no longer
-  squeeze the transcript under the 80px floor in a short window. Each scrolls on
-  its own; the panel always opens on Transcript, and nothing stores which tab was
-  open. The arrow keys move between the tabs, and Escape returns to Transcript.
-- **Transcript bar.** The recognition status at the left, and the microphone
-  indicator and Clear screen at the right. A status that fits on one line
-  shares the bar with the actions; a longer one takes the
-  bar's full width and the actions move under it as one group, rather than the
-  status wrapping into a narrow column beside them.
-
-Measured on Chrome 159 with a listening status, the transcript keeps 200px at
-280×320 and 600px at 360×720. `probe/ui_refinement_test.py` and
-`probe/measure_button_row.py` assert one line per row, the 28px targets and no
-horizontal overflow from 280px up.
+`probe/measure_button_row.py` keeps the row on one line from 280px up.
+`probe/preferences_refinement_test.py` checks that open Preferences leave the
+transcript at least 80px from 280×320 up, and the Escape order.
+`probe/robustness_test.py` keeps Record and History on screen with both open in
+a short window.
 
 ## You: your own lines on screen
 
 The founder asked for an on-screen toggle, off by default, that shows what the
 user says into the microphone live, with lines marked `You:` and `Meeting:`.
-**You** sits in the transcript bar between the microphone indicator and Clear
-screen, as a 28px text button with `aria-pressed`; on reads from its outline
-and fill as well as its colour. The choice is a remembered preference
-(`showMic`).
+**You** sits in the toolbar just before Clear screen, as a 28px text button
+with `aria-pressed`; on reads from its outline and fill as well as its colour.
+The choice is a remembered preference (`showMic`).
 
 - **Labels are text.** Each line starts with a `Meeting: ` or `You: ` span, so
   a copied passage says who spoke, as the saved file does. Labels are muted and
@@ -130,11 +126,11 @@ own copy, and one session disappeared. Listing reads only the meta keys.
   returns the same list with and without it. History is never synced or
   uploaded, and uninstalling TabScribe removes it.
 
-The sections below record the single-row toolbar and the Download and Delete
-designs that History replaced. `probe/history_test.py` drives the whole flow in
-a real panel and reads the downloaded files and the stored keys directly;
-`probe/history.test.mjs` and `probe/history-session.test.mjs` cover storage and
-the session lifecycle.
+The sections below record how the toolbar came to be and the Download and
+Delete designs that History replaced. `probe/history_test.py` drives the whole
+flow in a real panel and reads the downloaded files and the stored keys
+directly; `probe/history.test.mjs` and `probe/history-session.test.mjs` cover
+storage and the session lifecycle.
 
 ## The minimal toolbar
 

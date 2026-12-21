@@ -13,7 +13,7 @@ recorded in [`PRODUCT.md`](PRODUCT.md).
 1. Open `chrome://extensions` and turn on **Developer mode**.
 2. Choose **Load unpacked** and select this repository's `extension/` directory.
 3. Pin TabScribe and open your meeting tab.
-4. Click TabScribe's **toolbar icon** on that tab, then press **Record**.
+4. Click TabScribe's **toolbar icon** on that tab, then press **Start**.
 
 The toolbar click grants access to that tab. Opening the extension page directly
 or through Chrome's generic side-panel menu does not grant audio capture access.
@@ -28,13 +28,8 @@ old version"* in the status line. If you see it, reload once more at
 
 ## Reading and controls
 
-The panel has a capture row at the top, **Transcript**, **History** and
-**Settings** tabs, and the transcript with its own bar of actions. Each control
-has a tooltip and an accessible name; none carries its meaning in colour alone.
-
-- **Capture row:** **Record**, the title of the tab being transcribed, and
-  **Window**. While speech recognition is listening, a red **LIVE** badge sits
-  above the title. A long title is shortened; its tooltip has it whole.
+Everything lives in one row of controls. Each has a tooltip and an accessible
+name; none carries its meaning in colour alone.
 
 - **Source tab:** while the transcript is empty, a bordered box identifies the
   captured tab and its site. It distinguishes connected capture, detected audio,
@@ -62,14 +57,11 @@ has a tooltip and an accessible name; none carries its meaning in colour alone.
   turns You off. Clear screen clears your lines too.
 - **Window:** moves the transcript into a pop-out and closes the sidebar.
   If recognition was running, it resumes there. Window size is remembered.
-- **Settings:** a tab of its own. It replaces the transcript while open rather
-  than squeezing it, and scrolls in a short window. The **Transcript** tab or
-  Escape returns to the transcript; TabScribe always opens on the transcript.
-  The arrow keys move between the tabs. Each row of controls stays on one line
-  down to 280px.
-- The bar above the transcript shows the recognition status, the microphone
-  status, You and Clear screen. There is no footer. Cloud recognition, when enabled,
-  says so on its own line under the capture row.
+- **Gear:** opens compact preferences in place. Escape or the gear dismisses them.
+  All the controls stay on one row down to 280px.
+- There is no title bar and no footer: the panel is the control row and the
+  transcript. Cloud recognition, when enabled, says so on its own line above the
+  transcript.
 - **Auto-scroll:** follows new text only while you are at the bottom. Scroll up to
   read history; **Back to live** returns you without covering transcript text or
   changing your auto-scroll preference.
@@ -78,9 +70,11 @@ has a tooltip and an accessible name; none carries its meaning in colour alone.
   controls the brief “Copied” confirmation for select-to-copy. Copying does not
   replace recognition status. Paste the passage into your own AI chat;
   TabScribe does not send transcripts to an AI provider.
-- **History:** each recording, from Record to Stop, is one session, listed
-  newest first under the title of its tab with its start time and length. The
-  session being recorded is listed too.
+- **History:** the clock button at the right of the toolbar shows History in
+  place of the transcript; the same button or Escape returns to it, and
+  recording carries on meanwhile. Each recording, from Record to Stop, is one
+  session, listed newest first under the title of its tab with its start time
+  and length. The session being recorded is listed too.
   - **Download** saves a session's entire transcript as a plain-text `.txt`
     file, even with text selected, with timestamps if enabled. It clears
     nothing. The file is named by the session's local start date and time, for
@@ -116,7 +110,7 @@ has a tooltip and an accessible name; none carries its meaning in colour alone.
   your own speech and merges it into the downloaded file. It appears in the live
   transcript, and so in copied passages, only while **You** is on. See below.
 
-Settings include spoken language, on-device mode, timestamps, auto-scroll,
+Preferences include spoken language, on-device mode, timestamps, auto-scroll,
 select-to-copy, copy toast, System/Light/Dark appearance (Dark by default), and
 transcript text size: Very small (11px), Small (13px), Medium (15px, the default),
 Large (17px), and Very large (19px). Existing saved text-size choices are preserved
@@ -156,8 +150,8 @@ file written by **Download**, labelled `You:` against `Meeting:`.
   with no further prompts.
 - The tab opens **once**, on first install only. It does not come back when Chrome
   restarts, when the extension updates or is reloaded, or if the microphone was
-  already allowed or blocked. If you dismissed it, **Allow microphone…** in
-  Settings opens it again on demand.
+  already allowed or blocked. If you dismissed it, **Allow microphone…** under the
+  gear opens it again on demand.
 - Until that grant exists, TabScribe simply does not use the microphone. It never
   asks in the panel, because a request there is refused without ever showing you
   a prompt — which would look like a refusal you never made.

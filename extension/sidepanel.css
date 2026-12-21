@@ -50,6 +50,11 @@ button.danger:hover:not(:disabled) { color: var(--danger); border-color: var(--d
 
 .controls { display: flex; align-items: center; gap: 4px; padding: 8px 16px; flex: none; flex-wrap: nowrap; }
 .control-spacer { flex: 1 1 auto; min-width: 0; }
+/* The divider sets History apart from the controls for the live transcript. */
+.control-divider { width: 1px; height: 18px; margin: 0 3px;
+  background: var(--border); flex: none; }
+/* The transcript and History take turns in the space below the bars. */
+.view { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 
 /* Icon buttons are sized by their icon, not by text metrics, so they need an
    explicit box or they sit off the row's baseline next to a text button. */
@@ -57,16 +62,18 @@ button.icon-btn { display: inline-flex; align-items: center; justify-content: ce
   padding: 0; width: 28px; height: 28px; flex: none; }
 button.icon-btn svg { display: block; }
 /* Neutral actions recede; Record and meaningful states keep their emphasis. */
-:is(.controls, .bar-actions, .history-item) > button { border-radius: 5px; }
-:is(.controls, .bar-actions, .history-item) > button.icon-btn { background: transparent; }
-:is(.controls, .bar-actions, .history-item) > button:where(.icon-btn:not(.mic-status)) { border-color: transparent; }
-:is(.controls, .bar-actions, .history-item) > button.icon-btn:where(:hover:not(:disabled)) { background: var(--raised); border-color: var(--border); }
-:is(.controls, .bar-actions, .history-item) > button.danger:hover:not(:disabled) { border-color: var(--danger); }
+:is(.controls, .history-item) > button { border-radius: 5px; }
+:is(.controls, .history-item) > button.icon-btn { background: transparent; }
+:is(.controls, .history-item) > button:where(.icon-btn:not(.mic-status)) { border-color: transparent; }
+:is(.controls, .history-item) > button.icon-btn:where(:hover:not(:disabled)) { background: var(--raised); border-color: var(--border); }
+:is(.controls, .history-item) > button.danger:hover:not(:disabled) { border-color: var(--danger); }
+.gear { display: block; }
 button.popout { display: inline-flex; align-items: center; justify-content: center;
   gap: 5px; padding: 5px 9px; height: 28px; flex: none;
   color: var(--accent); background: transparent; font-size: 11.5px; }
 .popout-label { line-height: 1; }
 .popout-icon { font-size: 13px; line-height: 1; }
+.controls > button:is(.prefs-toggle, .history-toggle)[aria-expanded="true"] { color: var(--accent); background: var(--soft-accent); border-color: var(--accent); }
 /* The control is a two-way switch, so it stays visible in BOTH views: in the
    panel it reads "Window", in the window it reads "Sidebar". It used to be
    hidden here, which left the pop-out with no way back — and no close handler
@@ -75,43 +82,20 @@ button.popout { display: inline-flex; align-items: center; justify-content: cent
 
 /* One toggle, two states. The square inside the circle is the stop affordance;
    aria-pressed carries the state for anyone not looking at it. */
-button.record { display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-  position: relative; padding: 0 12px 0 11px; height: 32px; flex: none; font-weight: 600; }
+button.record { display: inline-flex; align-items: center; justify-content: center;
+  position: relative; padding: 0; width: 30px; height: 28px; flex: none; }
 .record-icon { width: 11px; height: 11px; border-radius: 50%; background: currentColor; display: block; }
 button.record[aria-pressed="true"] { background: var(--danger); }
 button.record[aria-pressed="true"] .record-icon { border-radius: 2px; width: 9px; height: 9px; }
-
-.record-label { line-height: 1; }
-
-/* The tab being transcribed. It stays visible in every view and state, and the
-   LIVE badge marks that speech recognition is listening. */
-.capture-row { gap: 10px; }
-.source { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.source-state { display: flex; align-items: center; gap: 6px; font-size: 10.5px; white-space: nowrap;
-  overflow: hidden; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); }
-.source-title { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.live-badge { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: 999px;
-  font-weight: 700; color: var(--danger); border: 1px solid currentColor; line-height: 15px; }
-.live-badge::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
-
-/* Transcript and Settings: one view at a time, so Settings never squeezes the
-   transcript. */
-.tabs { display: flex; flex: none; padding: 0 8px; border-bottom: 1px solid var(--border); }
-button.tab { flex: 1 1 0; min-width: 0; min-height: 30px; padding: 6px 4px 5px; border: 0;
-  border-bottom: 2px solid transparent; border-radius: 0; background: transparent;
-  color: var(--muted); font-size: 12px; font-weight: 600; }
-button.tab:hover:not(:disabled) { color: var(--fg); }
-button.tab[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); }
-.view { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 
 /* Microphone status. Colour alone never carries the meaning: the accessible
    name and tooltip are set alongside data-state in sidepanel.js. */
 button.mic-status { position: relative; color: var(--muted); }
 /* On reads from the outline and fill as well as the colour. */
-.bar-actions > button.you-toggle { height: 28px; padding: 0 8px; font-size: 12px; color: var(--muted);
+.controls > button.you-toggle { height: 28px; padding: 0 8px; font-size: 12px; color: var(--muted);
   background: transparent; border-color: transparent; }
-.bar-actions > button.you-toggle:hover { border-color: var(--border); }
-.bar-actions > button.you-toggle[aria-pressed="true"] { color: var(--accent); border-color: var(--accent);
+.controls > button.you-toggle:hover { border-color: var(--border); }
+.controls > button.you-toggle[aria-pressed="true"] { color: var(--accent); border-color: var(--accent);
   background: var(--soft-accent); }
 /* Disabled means no click action here, not an inactive microphone. */
 button.mic-status:disabled { opacity: 1; }
@@ -123,19 +107,30 @@ button.mic-status[data-state="blocked"] .mic-slash { display: block; }
 .mic-slash { display: none; position: absolute; left: 4px; right: 4px; top: 50%;
   height: 1.5px; background: currentColor; transform: rotate(-45deg); }
 
-/* The Window control keeps its word at every width: the round trip between
-   panel and window is the thing users need to find. In a narrow panel the tab
-   title gives up width first, then the Window icon; no control shrinks below
-   the 28px target this project accepts. */
+/* The row is the tightest constraint in the UI: seven controls at 280px. Tighten
+   the gaps and the padding, never the buttons themselves — 28x28 is the smallest
+   target this project accepts, and shrinking below it trades a real usability
+   floor for space that the gaps can give up instead. */
+@media (max-width: 340px) {
+  .controls { gap: 2px; padding: 8px 6px; }
+}
+
+/* The Window control keeps its word at every width — it is the one label in the
+   row, and the round trip between panel and window is the thing users need to
+   find. What gives instead is horizontal padding on the icon buttons: they are
+   28px targets either way, so the row loses whitespace, not usability. */
 @media (max-width: 400px) {
-  .capture-row { gap: 8px; }
+  .controls { gap: 2px; padding: 8px 6px; }
+  button.icon-btn { padding: 4px; }
   button.popout { padding: 5px 6px; gap: 4px; }
 }
 @media (max-width: 320px) {
+  .controls { gap: 1px; padding: 8px 4px; }
   button.popout .popout-icon { display: none; }
 }
 
-/* History: one row per recorded session, newest first, scrolling on its own. */
+/* History: one row per recorded session, newest first, scrolling on its own.
+   It takes the transcript's place while open. */
 .history-view { overflow-y: auto; overscroll-behavior: contain; padding: 8px 16px 12px; }
 .history-note, .history-empty { margin: 0 0 8px; color: var(--muted); font-size: 11px; }
 .history-list { list-style: none; margin: 0; padding: 0; }
@@ -144,8 +139,10 @@ button.mic-status[data-state="blocked"] .mic-slash { display: block; }
 .history-title { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .history-when { font-size: 11px; color: var(--muted); }
 
-/* Settings fills its view and scrolls on its own in a short window. */
-.prefs-panel { padding: 10px 16px 12px; overflow-y: auto; overscroll-behavior: contain; }
+/* flex: 0 1 auto, not none: body is overflow:hidden, so an optional panel that
+   refuses to shrink squeezes the transcript, or History, out of a short window.
+   These two already scroll internally, so they absorb the squeeze. */
+.prefs-panel { flex: 0 1 auto; padding: 4px 16px 10px; border-bottom: 1px solid var(--border); max-height: 40%; overflow-y: auto; overscroll-behavior: contain; }
 .prefs-group { min-width: 0; margin: 0; padding: 0; border: 0; }
 .prefs-group + .prefs-group { margin-top: 12px; }
 .prefs-group legend { padding: 0 0 7px; font-size: 11px; font-weight: 650; color: var(--fg); }
@@ -183,16 +180,8 @@ select { min-height: 28px; padding: 4px 6px; border: 1px solid var(--border); bo
   border-bottom: 1px solid var(--border); color: var(--danger);
   font-size: 11px; font-weight: 600; }
 .status { padding: 0 16px 8px; color: var(--muted); font-size: 11.5px; flex: none; overflow-wrap: anywhere; }
-/* Status at the left, actions at the right. A status that fits on one line
-   beside the actions stays there; a longer one takes the full width and the
-   actions move to a line of their own, rather than the status wrapping into a
-   tall, narrow column beside them. */
-.controls.view-bar { flex-wrap: wrap; row-gap: 2px; padding: 4px 16px; min-height: 36px; }
-.view-bar > .status, .view-bar > .status:empty { display: block; flex: 1 1 auto; min-width: 0; padding: 0 6px 0 0; }
-.view-bar > .status:empty { flex-basis: 0; }
-.bar-actions { display: flex; align-items: center; gap: 4px; flex: none; margin-left: auto; }
 .status.error { color: var(--danger); }
-.issues { flex: 0 1 auto; max-height: 30%; overflow-y: auto; padding: 6px 16px 0; color: var(--danger); font-size: 11.5px; overflow-wrap: anywhere; }
+.issues { flex: 0 1 auto; max-height: 30%; overflow-y: auto; padding: 0 16px; color: var(--danger); font-size: 11.5px; overflow-wrap: anywhere; }
 .issues p { margin: 0 0 8px; }
 .status:empty { display: none; }
 

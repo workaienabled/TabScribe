@@ -39,57 +39,46 @@ def surface(ui):
                 # Style fixture only. This does not claim a real recording.
                 ui.js(f"document.getElementById('dot').hidden={str(not active).lower()}; document.getElementById('dot').dataset.state='listening'; document.getElementById('recordBtn').setAttribute('aria-pressed','{str(active).lower()}')")
                 shape = ui.js("""(() => {
-                  const row = (selector) => {
-                    const el = document.querySelector(selector);
-                    const boxes = [...el.querySelectorAll(':scope > button, :scope > .bar-actions > button')].map(b => {
-                      const r=b.getBoundingClientRect();
-                      return {id:b.id, x:r.x, right:r.right, w:r.width, h:r.height, cy:r.y+r.height/2};
-                    });
-                    return {boxes, height: el.getBoundingClientRect().height,
-                            centreSpread: Math.max(...boxes.map(r=>r.cy))-Math.min(...boxes.map(r=>r.cy))};
-                  };
+                  const buttons = [...document.querySelectorAll('.controls > button')];
+                  const boxes = buttons.map(b => {
+                    const r=b.getBoundingClientRect();
+                    return {id:b.id, x:r.x, right:r.right, w:r.width, h:r.height, cy:r.y+r.height/2};
+                  });
                   const label=document.querySelector('.popout-label').getBoundingClientRect();
-                  // The status either shares the actions' line as a single line, or
-                  // takes the bar's full width above them: never a narrow column.
-                  const bar=document.querySelector('.view-bar').getBoundingClientRect();
-                  const status=document.getElementById('status').getBoundingClientRect();
-                  const actions=document.querySelector('.bar-actions').getBoundingClientRect();
-                  const lineHeight=parseFloat(getComputedStyle(document.getElementById('status')).lineHeight)||16;
-                  const beside=status.bottom>actions.top+1;
-                  const statusFit={text:document.getElementById('status').textContent, beside,
-                    lines:Math.round(status.height/lineHeight), width:Math.round(status.width), barInner:Math.round(bar.width-32),
-                    actionsAtRight:Math.abs(actions.right-(bar.right-16))<=1,
-                    ok:(beside ? status.height<=lineHeight*1.5 : status.width>=bar.width-32-6) && Math.abs(actions.right-(bar.right-16))<=1};
-                  return {capture: row('.capture-row'), bar: row('.view-bar'), statusFit,
-                    labelWidth:label.width, overflow:document.documentElement.scrollWidth>innerWidth};
+                  return {boxes, centreSpread:Math.max(...boxes.map(r=>r.cy))-Math.min(...boxes.map(r=>r.cy)),
+                    labelWidth:label.width, overflow:document.documentElement.scrollWidth>innerWidth,
+                    toolbarHeight:document.querySelector('.controls').getBoundingClientRect().height};
                 })()""")
-                boxes = shape['capture']['boxes'] + shape['bar']['boxes']
-                ui.check(f'{theme} {width}px active={active}: aligned targets in both rows, labelled switch, no overflow',
-                         [r['id'] for r in shape['capture']['boxes']] == ['recordBtn', 'popoutBtn']
-                         and [r['id'] for r in shape['bar']['boxes']] == ['micStatusBtn', 'youBtn', 'clearScreenBtn']
-                         and shape['capture']['centreSpread'] <= .5 and shape['bar']['centreSpread'] <= .25
-                         and all(r['w'] >= 28 and r['h'] >= 28 and r['x'] >= 0 and r['right'] <= width for r in boxes)
+                ui.check(f'{theme} {width}px active={active}: seven aligned targets, labelled switch, no overflow',
+                         [r['id'] for r in shape['boxes']] == [
+                             'recordBtn', 'micStatusBtn', 'popoutBtn', 'prefsBtn',
+                             'youBtn', 'clearScreenBtn', 'historyBtn']
+                         and shape['centreSpread'] <= .25
+                         and all(r['w'] >= 28 and r['h'] >= 28 and r['x'] >= 0 and r['right'] <= width for r in shape['boxes'])
                          and shape['labelWidth'] > 20 and not shape['overflow']
-                         and shape['capture']['height'] <= 52
-                         and shape['statusFit']['ok']
-                         and (shape['bar']['height'] <= 40 or not shape['statusFit']['beside']), shape)
+                         and shape['toolbarHeight'] <= 48, shape)
         ui.size(360, 620)
         ui.js("document.getElementById('micStatusBtn').disabled=true; document.getElementById('micStatusBtn').dataset.state='recording'")
         opacity = ui.js("getComputedStyle(document.getElementById('micStatusBtn')).opacity")
         ui.check(f'{theme}: the live mic status is not faded as an unavailable action', float(opacity) == 1, opacity)
     ui.js("document.getElementById('recordBtn').setAttribute('aria-pressed','false'); document.getElementById('prefsBtn').click()")
-    # The accent as the page computes it, read from an element that uses it.
-    expanded = ui.js("(() => {const b=document.getElementById('prefsBtn'),s=getComputedStyle(b);const probe=document.createElement('span');probe.style.color='var(--accent)';document.body.append(probe);const accent=getComputedStyle(probe).color;probe.remove();return {open:b.getAttribute('aria-selected'),border:s.borderBottomColor,accent,background:s.backgroundColor};})()")
-    ui.check('the selected Settings tab is marked by its accent underline',
-             expanded['open'] == 'true' and expanded['border'] == expanded['accent'], expanded)
+    expanded = ui.js("(() => {const b=document.getElementById('prefsBtn'),s=getComputedStyle(b);return {open:b.getAttribute('aria-expanded'),border:s.borderTopColor,color:s.color,background:s.backgroundColor};})()")
+    ui.check('expanded Preferences retains its visible active border',
+             expanded['open'] == 'true' and expanded['border'] == expanded['color'], expanded)
     target = ui.js("(() => {const r=document.getElementById('prefsBtn').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()")
     ui.chrome.send('Input.dispatchMouseEvent', session_id=ui.sid,
                    type='mouseMoved', x=target['x'], y=target['y'])
-    hovered = ui.js("(() => {const b=document.getElementById('prefsBtn'),s=getComputedStyle(b);return {hover:b.matches(':hover'),open:b.getAttribute('aria-selected'),border:s.borderBottomColor,background:s.backgroundColor};})()")
-    ui.check('the selected Settings tab keeps its underline and background under native hover',
+    hovered = ui.js("(() => {const b=document.getElementById('prefsBtn'),s=getComputedStyle(b);return {hover:b.matches(':hover'),open:b.getAttribute('aria-expanded'),border:s.borderTopColor,background:s.backgroundColor};})()")
+    ui.check('expanded Preferences retains its accent border and background under native hover',
              hovered['hover'] and hovered['open'] == 'true'
-             and hovered['border'] == expanded['accent']
+             and hovered['border'] == expanded['color']
              and hovered['background'] == expanded['background'], hovered)
+    ui.js("document.getElementById('prefsBtn').click(); document.getElementById('historyBtn').click()")
+    history = ui.js("(() => {const b=document.getElementById('historyBtn'),s=getComputedStyle(b);return {open:b.getAttribute('aria-expanded'),border:s.borderTopColor,color:s.color,background:s.backgroundColor};})()")
+    ui.check('open History is marked like open Preferences',
+             history['open'] == 'true' and history['border'] == history['color'] == expanded['color']
+             and history['background'] == expanded['background'], history)
+    ui.js("document.getElementById('historyBtn').click()")
 
 
 if __name__ == '__main__':

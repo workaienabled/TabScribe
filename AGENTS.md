@@ -8,7 +8,7 @@ Prefer removing friction and clutter over adding features. Find/search and a
 built-in AI client are not part of this product's current scope. Do not treat the
 older broad UI pass in Git history as the product specification.
 
-Keep Medium (15px) transcript text, compact 13px controls, the capture row and tabs,
+Keep Medium (15px) transcript text, compact 13px controls, the gear toolbar,
 same-color speech with punctuation and line breaks, selection-safe live updates,
 default-on select to copy, optional quiet copy toast, the off-by-default You toggle
 for the user's own lines, a History of recorded sessions kept only in the user's

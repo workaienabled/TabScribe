@@ -53,13 +53,15 @@
   download was requested rather than claiming the file is safe.
 - Keep default-on select-to-copy and the separate optional short “Copied” toast.
   Copy confirmation must not replace recognition status or flash the transcript.
-- Keep occasional settings in the Settings tab. Theme, reading size, language, and
-  ergonomic preferences must not clutter the main view, and Settings replaces the
-  transcript while open rather than squeezing it. Keep capture in one row above
-  the tabs: Record/Stop, the source tab's title with a LIVE badge while listening,
-  and Window. Put screen-only Clear in the bar above the transcript. Download and
-  Delete live on each session in the History tab: Delete acts at once and is
-  backed by Undo, and the session being recorded cannot be deleted until Stop.
+- Keep occasional settings behind the gear. Theme, reading size, language, and
+  ergonomic preferences must not clutter the main view. Keep one row of
+  controls: capture at the left; You, screen-only Clear and History at the
+  right. After trying a separate capture row with tabs, the founder kept this
+  layout: “Seeing it in action, I like our minimal layout better for our
+  usecase.” History takes the transcript's place while open rather than
+  squeezing it. Download and Delete live on each session in History: Delete
+  acts at once and is backed by Undo, and the session being recorded cannot be
+  deleted until Stop.
 - Before any transcript exists, show the source tab's title and site in a visible
   box, with independent capture-connection and audio-activity status. Audio activity
   does not prove that speech was detected. Include the close-TabScribe, reload-tab,
@@ -68,8 +70,7 @@
 - Preserve selection-safe updates, audible tab playback, remembered window size,
   and the on-device-only default. No model-ready/Done banner.
 - Keep the Window/Sidebar text label at every supported width. Do not hide that
-  word to fit the capture row; shorten the tab title or hide the decorative icon
-  instead.
+  word to fit the toolbar; reduce spacing or hide the decorative icon instead.
 - Keep a quiet way back to the live end after selecting or reviewing older text,
   without covering the words the user is trying to copy.
 

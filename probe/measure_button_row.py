@@ -1,16 +1,14 @@
-"""Measure whether each control row fits on one line, at realistic panel widths.
+"""Measure whether the top control row fits on one line, at realistic panel widths.
 
-The claim being tested is literal: each row of controls on a single line. Chrome's
+The claim being tested is literal: every top control on a single row. Chrome's
 side panel is narrow and user-resizable, so this checks a range of widths rather
 than the one width a screenshot happens to use.
 
-The rows are the capture row (Record, Window), the view tabs (Transcript,
-Settings) and the transcript bar (microphone, Download, Clear screen, Delete).
-The Copy toolbar button must be absent, not hidden.
+The seven controls are Record, microphone, pop-out, preferences, You, Clear
+screen, and History. The Copy toolbar button must be absent, not hidden.
 
-Rows are detected by vertical overlap within each group. Prints one line per width
-with the largest number of lines any group takes, and checks target size and
-document overflow separately.
+Rows are detected by vertical overlap. Prints one line per width with the number
+of distinct rows and checks target size and document overflow separately.
 
 Run:
     python3 -u measure_button_row.py
@@ -43,11 +41,8 @@ def unpacked_extension_id(path):
 
 MEASURE_JS = """
 (() => {
-  // Each group's controls must be direct children of its row and share one line.
-  const groups = [['.capture-row', ['recordBtn', 'popoutBtn']],
-                  ['.tabs', ['transcriptTab', 'historyTab', 'prefsBtn']],
-                  ['.view-bar .bar-actions', ['micStatusBtn', 'youBtn', 'clearScreenBtn']]];
-  const ids = groups.flatMap(([, members]) => members);
+  const ids = ['recordBtn', 'micStatusBtn', 'popoutBtn', 'prefsBtn',
+               'youBtn', 'clearScreenBtn', 'historyBtn'];
   const out = [];
   for (const id of ids) {
     const e = document.getElementById(id);
@@ -61,28 +56,22 @@ MEASURE_JS = """
   // Group by row using vertical OVERLAP, not an exact top edge: buttons of
   // slightly different heights sit on the same visual row but differ by a pixel
   // or two, and an exact-match test reports that as a wrap.
-  const linesOf = (members) => {
-    const sorted = vis.filter(b => members.includes(b.id)).sort((a, b) => a.top - b.top);
-    const rows = [];
-    for (const b of sorted) {
-      const row = rows.find(r => b.top < r.bottom - 4 && b.top + b.h > r.top + 4);
-      if (row) {
-        row.top = Math.min(row.top, b.top);
-        row.bottom = Math.max(row.bottom, b.top + b.h);
-        row.items.push(b.id);
-      } else {
-        rows.push({ top: b.top, bottom: b.top + b.h, items: [b.id] });
-      }
+  const sorted = [...vis].sort((a, b) => a.top - b.top);
+  const rows = [];
+  for (const b of sorted) {
+    const row = rows.find(r => b.top < r.bottom - 4 && b.top + b.h > r.top + 4);
+    if (row) {
+      row.top = Math.min(row.top, b.top);
+      row.bottom = Math.max(row.bottom, b.top + b.h);
+      row.items.push(b.id);
+    } else {
+      rows.push({ top: b.top, bottom: b.top + b.h, items: [b.id] });
     }
-    return rows;
-  };
-  const rowsPerGroup = groups.map(([, members]) => linesOf(members));
-  const rows = rowsPerGroup.flat();
-  const container = document.querySelector('.capture-row');
-  return { buttons: out, rows: Math.max(...rowsPerGroup.map(r => r.length)),
+  }
+  const container = document.querySelector('.controls');
+  return { buttons: out, rows: rows.length,
            copy_present: !!document.getElementById('copyBtn'),
-           nested_controls: groups.flatMap(([selector, members]) => members.filter(
-             id => document.getElementById(id)?.parentElement !== document.querySelector(selector))),
+           nested_controls: ids.filter(id => document.getElementById(id)?.parentElement !== container),
            // A control that is not in the DOM must FAIL this gate, not be
            // quietly skipped: silently dropping it would let the row "fit"
            // precisely because a button went missing.
@@ -139,7 +128,7 @@ def main():
             return 1
         nested = sorted({bid for m in results.values() for bid in m['nested_controls']})
         if nested:
-            print(f'CONTROLS NOT DIRECT CHILDREN OF THEIR ROW: {nested}', flush=True)
+            print(f'CONTROLS NOT DIRECT TOOLBAR CHILDREN: {nested}', flush=True)
             return 1
         # Any control absent from the DOM is a failure, not a pass with a
         # shorter row. Without this the gate would report "fits" for a layout

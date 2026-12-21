@@ -239,61 +239,71 @@ def main():
         panel_sid = chrome.attach(panel["targetId"])
         chrome.wait_for_js(panel_sid, "!!document.getElementById('recordBtn')", timeout=30)
 
-        # --- 0. the Settings tab ---------------------------------------------
-        print("\n=== SETTINGS TAB ===", flush=True)
+        # --- 0. preferences disclosure ---------------------------------------
+        print("\n=== PREFERENCES BUTTON ===", flush=True)
         disclosure = chrome.evaluate(panel_sid, """
         (() => {
           const b = document.getElementById('prefsBtn');
           const p = document.getElementById('prefsPanel');
           if (!b || !p) return { missing: true };
+          const r = b.getBoundingClientRect();
           return {
             btn_text: b.innerText.trim(),
-            role: b.getAttribute('role'),
-            selected: b.getAttribute('aria-selected'),
+            aria_label: b.getAttribute('aria-label'),
+            title: b.getAttribute('title'),
+            has_icon: !!b.querySelector('svg.gear'),
+            width: Math.round(r.width),
+            btn_visible: !!b.offsetParent,
             panel_hidden: p.hidden,
+            expanded: b.getAttribute('aria-expanded'),
             lang_visible: !!document.getElementById('langSel').offsetParent,
             checks_visible: !!document.getElementById('selectToCopy').offsetParent,
-            transcript_visible: !!document.getElementById('transcript').offsetParent,
           };
         })()
         """, await_promise=False)
-        print(f"  on the transcript: {json.dumps(disclosure)}", flush=True)
-        checks.add("Settings tab exists", not disclosure.get("missing"))
-        checks.add("Settings is a tab named in text",
-                   disclosure.get("role") == "tab" and disclosure.get("btn_text") == "Settings",
-                   f"role={disclosure.get('role')} text={disclosure.get('btn_text')!r}")
-        checks.add("the panel opens on the transcript, not Settings",
-                   disclosure.get("panel_hidden") is True and disclosure.get("selected") == "false"
-                   and disclosure.get("transcript_visible") is True, json.dumps(disclosure))
-        checks.add("language dropdown hidden on the transcript",
+        print(f"  collapsed: {json.dumps(disclosure)}", flush=True)
+        checks.add("Preferences button exists", not disclosure.get("missing"))
+        checks.add("Preferences button is a gear icon, not text",
+                   disclosure.get("has_icon") and not disclosure.get("btn_text"),
+                   f"icon={disclosure.get('has_icon')} text={disclosure.get('btn_text')!r}")
+        # An icon-only control still needs an accessible name.
+        checks.add("gear button has an accessible name",
+                   (disclosure.get("aria_label") or "").lower().startswith("pref"),
+                   repr(disclosure.get("aria_label")))
+        checks.add("gear button has a tooltip",
+                   bool(disclosure.get("title")), repr(disclosure.get("title")))
+        checks.add("gear button is compact", (disclosure.get("width") or 999) <= 45,
+                   f"{disclosure.get('width')}px")
+        checks.add("options start hidden", disclosure.get("panel_hidden") is True,
+                   json.dumps(disclosure))
+        checks.add("language dropdown hidden when collapsed",
                    disclosure.get("lang_visible") is False)
-        checks.add("checkboxes hidden on the transcript",
+        checks.add("checkboxes hidden when collapsed",
                    disclosure.get("checks_visible") is False)
 
-        # Each row of controls on one line, at the width this panel opens at.
+        # The point of the icon: the whole top row on one line, at the narrow
+        # widths a Chrome side panel actually gets used at.
         row = chrome.evaluate(panel_sid, """
         (() => {
-          const groups = [['recordBtn', 'popoutBtn'], ['transcriptTab', 'historyTab', 'prefsBtn'],
-                          ['micStatusBtn', 'youBtn', 'clearScreenBtn']];
-          // Same visual row = vertical overlap, not an identical top edge.
-          const lines = groups.map(ids => {
-            const sorted = ids.map(id => {
-              const r = document.getElementById(id).getBoundingClientRect();
-              return { top: r.top, h: r.height };
-            }).sort((a, b) => a.top - b.top);
-            const rows = [];
-            for (const b of sorted) {
-              const row = rows.find(r => b.top < r.bottom - 4 && b.top + b.h > r.top + 4);
-              if (row) row.bottom = Math.max(row.bottom, b.top + b.h);
-              else rows.push({ top: b.top, bottom: b.top + b.h });
-            }
-            return rows.length;
+          const ids = ['recordBtn', 'micStatusBtn', 'popoutBtn', 'prefsBtn', 'youBtn', 'clearScreenBtn', 'historyBtn'];
+          const rects = ids.map(id => {
+            const e = document.getElementById(id);
+            const r = e.getBoundingClientRect();
+            return { id, top: r.top, h: r.height };
           });
-          return { rows: Math.max(...lines), lines, width: document.documentElement.clientWidth };
+          // Same visual row = vertical overlap, not an identical top edge.
+          const sorted = [...rects].sort((a, b) => a.top - b.top);
+          const rows = [];
+          for (const b of sorted) {
+            const row = rows.find(r => b.top < r.bottom - 4 && b.top + b.h > r.top + 4);
+            if (row) { row.bottom = Math.max(row.bottom, b.top + b.h); row.n += 1; }
+            else rows.push({ top: b.top, bottom: b.top + b.h, n: 1 });
+          }
+          return { rows: rows.length, width: document.documentElement.clientWidth };
         })()
         """, await_promise=False)
-        print(f"  control rows: {json.dumps(row)}", flush=True)
-        checks.add("each row of controls fits on one line",
+        print(f"  button row: {json.dumps(row)}", flush=True)
+        checks.add("all toolbar buttons fit on one row",
                    row.get("rows") == 1, json.dumps(row))
 
         chrome.evaluate(panel_sid, "document.getElementById('prefsBtn').click()",
@@ -302,21 +312,18 @@ def main():
         opened = chrome.evaluate(panel_sid, """
         (() => ({
           panel_hidden: document.getElementById('prefsPanel').hidden,
-          selected: document.getElementById('prefsBtn').getAttribute('aria-selected'),
+          expanded: document.getElementById('prefsBtn').getAttribute('aria-expanded'),
           lang_visible: !!document.getElementById('langSel').offsetParent,
           checks_visible: !!document.getElementById('selectToCopy').offsetParent,
-          transcript_visible: !!document.getElementById('transcript').offsetParent,
           toast_toggle: !!document.getElementById('copyToast'),
         }))()
         """, await_promise=False)
-        print(f"  on Settings: {json.dumps(opened)}", flush=True)
-        checks.add("clicking Settings reveals the options",
+        print(f"  expanded:  {json.dumps(opened)}", flush=True)
+        checks.add("clicking Preferences reveals the options",
                    opened.get("panel_hidden") is False, json.dumps(opened))
-        checks.add("language dropdown visible on Settings", opened.get("lang_visible"))
-        checks.add("checkboxes visible on Settings", opened.get("checks_visible"))
-        checks.add("Settings replaces the transcript rather than squeezing it",
-                   opened.get("transcript_visible") is False, json.dumps(opened))
-        checks.add("aria-selected tracks the shown view", opened.get("selected") == "true")
+        checks.add("language dropdown visible when expanded", opened.get("lang_visible"))
+        checks.add("checkboxes visible when expanded", opened.get("checks_visible"))
+        checks.add("aria-expanded tracks state", opened.get("expanded") == "true")
         checks.add("copy-toast toggle exists", opened.get("toast_toggle"))
 
         # --- 1. the checkbox exists and defaults ON --------------------------
@@ -336,11 +343,6 @@ def main():
         checks.add("checkbox is visible", box.get("visible"))
         checks.add("checkbox is labelled",
                    "select" in (box.get("label") or "").lower(), box.get("label"))
-
-        # Settings replaces the transcript, which must be on screen to select in.
-        chrome.evaluate(panel_sid, "document.getElementById('transcriptTab').click()",
-                        await_promise=False)
-        time.sleep(0.3)
 
         # Transcribe a little so there is text to select.
         print("\n=== TRANSCRIBE ===", flush=True)
@@ -538,8 +540,7 @@ def main():
         checks.add("timestamps=true persisted", p.get("timestamps") is True)
         checks.add("language persisted", p.get("lang") == "fr-FR", str(p.get("lang")))
         checks.add("copyToast persisted", p.get("copyToast") is False, str(p.get("copyToast")))
-        # Settings is a view, not a preference: nothing records that it was open.
-        checks.add("the open Settings view is not stored", "prefsOpen" not in p, json.dumps(p))
+        checks.add("prefsOpen persisted", p.get("prefsOpen") is True, str(p.get("prefsOpen")))
 
         # Restart Chrome entirely and reopen the panel.
         chrome.kill()
@@ -575,7 +576,6 @@ def main():
               lang: document.getElementById('langSel').value,
               copyToast: document.getElementById('copyToast').checked,
               prefsOpen: !document.getElementById('prefsPanel').hidden,
-              transcript: !!document.getElementById('transcript').offsetParent,
             }))()
             """, await_promise=False)
             print(f"  restored: {json.dumps(restored)}", flush=True)
@@ -587,9 +587,8 @@ def main():
                        str(restored.get("lang")))
             checks.add("copyToast restored as OFF", restored.get("copyToast") is False,
                        str(restored.get("copyToast")))
-            checks.add("the panel reopens on the transcript, not Settings",
-                       restored.get("prefsOpen") is False and restored.get("transcript") is True,
-                       json.dumps(restored))
+            checks.add("preferences panel reopens expanded",
+                       restored.get("prefsOpen") is True, str(restored.get("prefsOpen")))
 
             # --- 5. window size is stored and applied --------------------
             print("\n=== WINDOW SIZE ===", flush=True)

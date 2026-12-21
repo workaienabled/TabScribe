@@ -5,7 +5,7 @@ session and its download intact, the other removes the session. If those two
 read the same, people lose meetings. Delete lives on each session in History,
 Clear screen in the transcript bar. These checks hold that line:
 
-  * Delete is on the session in History, not in the transcript bar or Settings.
+  * Delete is on the session in History, not in the toolbar or Preferences.
   * It is visually and semantically distinct from Clear screen: its own icon,
     the danger role, another screen.
   * Its accessible name says which session it deletes.
@@ -31,7 +31,7 @@ def delete_lives_in_history(ui):
       if (!btn) return {missing: true};
       return {
         inHistory: document.getElementById('historyView').contains(btn),
-        inBar: !!document.querySelector('.view-bar .danger, .view-bar [id=clearBtn]'),
+        inBar: !!document.querySelector('.controls .danger, .controls [id=clearBtn]'),
         inPrefs: !!document.getElementById('prefsPanel').querySelector('.danger, #clearBtn'),
         name: btn.getAttribute('aria-label') || '',
         title: btn.title || '',
@@ -41,7 +41,7 @@ def delete_lives_in_history(ui):
     })()""")
     ui.show_transcript()
     ui.check('Delete is on the session in History', where.get('inHistory') is True, where)
-    ui.check('Delete is neither in the transcript bar nor in Settings',
+    ui.check('Delete is neither in the toolbar nor in Preferences',
              where.get('inBar') is False and where.get('inPrefs') is False, where)
     ui.check('it is an icon like the other row actions',
              where.get('hasIcon') and where.get('text') == '', where)

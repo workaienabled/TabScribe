@@ -30,8 +30,8 @@ def focus(ui):
     ui.check('search module removed rather than hidden', not (ROOT/'extension/transcript-search.js').exists())
     ui.check('browser Find shortcut is not intercepted', ui.js("(() => { const e=new KeyboardEvent('keydown',{key:'f',ctrlKey:true,bubbles:true,cancelable:true}); document.dispatchEvent(e); return !e.defaultPrevented; })()"))
     ui.check('the footer holds status only, no duplicate actions', ui.js("document.querySelectorAll('.footer button').length === 0"))
-    ui.check('the transcript bar holds view actions only: no Copy, Download or Delete',
-             ui.js("(() => { const ids=[...document.querySelectorAll('.view-bar button')].map(b => b.id); return !document.getElementById('copyBtn') && ids.join() === 'micStatusBtn,youBtn,clearScreenBtn'; })()"))
+    ui.check('the toolbar holds no Copy, Download or Delete; You, Clear screen and History sit at its right',
+             ui.js("(() => { const ids=[...document.querySelectorAll('.controls button')].map(b => b.id); return !document.getElementById('copyBtn') && ids.join() === 'recordBtn,micStatusBtn,popoutBtn,prefsBtn,youBtn,clearScreenBtn,historyBtn'; })()"))
     ui.check('no title bar or footer bar', ui.js("!document.querySelector('header.bar') && !document.querySelector('footer.footer')"))
     ui.fixture(3)
     ui.capture_store()
@@ -131,7 +131,7 @@ def focus(ui):
     ui.check('selection copy uses the optional short Copied toast', ui.js("document.getElementById('toast').classList.contains('show') && document.getElementById('toast').textContent==='Copied'"))
     for width in [280,320,360,640]:
         ui.size(width,620)
-        ui.check(f'capture and transcript actions stay on screen at {width}px', ui.js("(() => {const rows=[...document.querySelectorAll('.controls')].map(row=>[...row.querySelectorAll('button')].map(e=>e.getBoundingClientRect()));return rows.length===2 && rows.every(buttons=>buttons.every(r=>r.x>=0 && r.right<=innerWidth) && Math.max(...buttons.map(r=>r.top))<Math.min(...buttons.map(r=>r.bottom))) && document.documentElement.scrollWidth<=innerWidth;})()"))
+        ui.check(f'capture and transcript actions stay on screen at {width}px', ui.js("(() => {const buttons=[...document.querySelectorAll('.controls button')].map(e=>e.getBoundingClientRect());return buttons.every(r=>r.x>=0 && r.right<=innerWidth) && document.documentElement.scrollWidth<=innerWidth && Math.max(...buttons.map(r=>r.top))<Math.min(...buttons.map(r=>r.bottom));})()"))
     ui.fixture(80)
     ui.size(360, 420)
     ui.js("document.getElementById('transcript').scrollTop=0")

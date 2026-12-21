@@ -280,7 +280,7 @@ def main():
         chrome.wait_for_js(panel_sid, "!!document.getElementById('recordBtn')", timeout=30)
 
         print("\n=== UI SURFACE ===", flush=True)
-        for ctrl in ["recordBtn", "micStatusBtn", "youBtn", "popoutBtn", "historyTab", "prefsBtn", "clearScreenBtn", "langSel", "localOnly"]:
+        for ctrl in ["recordBtn", "micStatusBtn", "youBtn", "popoutBtn", "historyBtn", "prefsBtn", "clearScreenBtn", "langSel", "localOnly"]:
             checks.add(f"control present: {ctrl}",
                        chrome.evaluate(panel_sid, f"!!document.getElementById('{ctrl}')", await_promise=False))
         checks.add('Copy toolbar button is removed rather than hidden',
@@ -584,12 +584,12 @@ def main():
                 break
             time.sleep(0.4)
         # Delete the session on screen from History, its first entry.
-        chrome.evaluate(panel_sid, "document.getElementById('historyTab').click()", await_promise=False)
+        chrome.evaluate(panel_sid, "if (document.getElementById('historyView').hidden) document.getElementById('historyBtn').click()", await_promise=False)
         chrome.wait_for_js(panel_sid, "!!document.querySelector('#historyList .history-delete')", timeout=10)
         chrome.evaluate(panel_sid, "document.querySelector('#historyList .history-delete').click()",
                         await_promise=False)
         chrome.wait_for_js(panel_sid, "!document.getElementById('undoBar').hidden", timeout=10)
-        chrome.evaluate(panel_sid, "document.getElementById('transcriptTab').click()", await_promise=False)
+        chrome.evaluate(panel_sid, "if (!document.getElementById('historyView').hidden) document.getElementById('historyBtn').click()", await_promise=False)
         time.sleep(0.4)
         after = chrome.evaluate(panel_sid, "String([...document.querySelectorAll('#transcript .seg')].map(e => e.innerText).join(' ').split(/[^A-Za-z0-9'%:.-]+/).filter(Boolean).length) + ' words'",
                                 await_promise=False)

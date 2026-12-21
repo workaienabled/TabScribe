@@ -65,7 +65,7 @@ def native_copy(chrome, sid, tid):
 # Open History, read its first entry, and return to the transcript. The session
 # on screen is always listed first, with a Download button.
 HISTORY_FIRST = """(async () => {
-  document.getElementById('historyTab').click();
+  if (document.getElementById('historyView').hidden) document.getElementById('historyBtn').click();
   let first = null;
   for (let i = 0; i < 50 && !first; i++) {
     await new Promise(resolve => setTimeout(resolve, 100));
@@ -74,7 +74,7 @@ HISTORY_FIRST = """(async () => {
   const entry = first && {title: first.querySelector('.history-title').textContent,
     download: !!first.querySelector('.history-download'),
     count: document.querySelectorAll('#historyList .history-item').length};
-  document.getElementById('transcriptTab').click();
+  if (!document.getElementById('historyView').hidden) document.getElementById('historyBtn').click();
   return entry;
 })()"""
 
@@ -193,14 +193,15 @@ class UI:
             timeout=20)
 
     def open_history(self):
-        """Show the History tab and wait until its list has been drawn."""
-        self.js("document.getElementById('historyTab').click()")
+        """Open History from the toolbar and wait until its list has been drawn."""
+        self.js("if (document.getElementById('historyView').hidden) document.getElementById('historyBtn').click()")
         self.chrome.wait_for_js(self.sid, """!document.getElementById('historyView').hidden && (
           document.querySelectorAll('#historyList .history-item').length > 0
           || !document.getElementById('historyEmpty').hidden)""", timeout=10)
 
     def show_transcript(self):
-        self.js("document.getElementById('transcriptTab').click()")
+        """Close History, if open, so the transcript is on screen again."""
+        self.js("if (!document.getElementById('historyView').hidden) document.getElementById('historyBtn').click()")
 
     def delete_transcript(self):
         """Delete the session on screen from History, then return to the transcript.
@@ -303,16 +304,12 @@ def shell(ui):
     for w in [280, 300, 320, 340, 360, 430, 640]:
         ui.size(w, 620)
         fit = ui.js("""(() => {
-          const rows = [['recordBtn','popoutBtn'], ['transcriptTab','historyTab','prefsBtn'],
-                        ['micStatusBtn','youBtn','clearScreenBtn']];
-          const rect = id => document.getElementById(id).getBoundingClientRect();
-          const all = rows.flat().map(rect);
-          return {oneRow: rows.every(ids => { const rs = ids.map(rect);
-                    return Math.max(...rs.map(r=>r.top)) < Math.min(...rs.map(r=>r.bottom)); }),
-            targets: all.every(r=>r.height>=24 && r.width>=28),
+          const rs = ['recordBtn','micStatusBtn','popoutBtn','prefsBtn','youBtn','clearScreenBtn','historyBtn'].map(id => document.getElementById(id).getBoundingClientRect());
+          return {oneRow: Math.max(...rs.map(r=>r.top)) < Math.min(...rs.map(r=>r.bottom)),
+            targets: rs.every(r=>r.height>=24 && r.width>=28),
             overflow: document.documentElement.scrollWidth > innerWidth};
         })()""")
-        ui.check(f'each control row fits at {w}px with usable targets', fit['oneRow'] and fit['targets'] and not fit['overflow'], fit)
+        ui.check(f'top row fits at {w}px with usable targets', fit['oneRow'] and fit['targets'] and not fit['overflow'], fit)
     ui.size(300, 460)
     ui.js("document.getElementById('prefsBtn').click()")
     info = ui.js("""(() => {
@@ -320,8 +317,8 @@ def shell(ui):
       return {inside: r.top >= 0 && r.bottom <= innerHeight, scroll: ['auto','scroll'].includes(getComputedStyle(p).overflowY)};
     })()""")
     ui.check('settings stay reachable in short windows', info['inside'] and info['scroll'], info)
-    ui.js("document.getElementById('transcriptTab').click()")
-    ui.check('the Transcript tab closes Settings', ui.js("document.getElementById('prefsPanel').hidden && !document.getElementById('transcriptView').hidden"))
+    ui.js("document.getElementById('prefsBtn').click()")
+    ui.check('gear closes preferences', ui.js("document.getElementById('prefsPanel').hidden"))
     ui.fixture(4)
     ui.js("document.querySelector('#transcript .seg').classList.add('interim')")
     ui.check('interim text is readable without italics', ui.js("getComputedStyle(document.querySelector('.seg.interim')).fontStyle === 'normal'"))

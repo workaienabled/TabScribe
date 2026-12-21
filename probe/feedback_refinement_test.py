@@ -6,6 +6,7 @@ from ux_test import UI
 
 def feedback(ui):
     ui.fixture(8)
+    ui.js("document.getElementById('prefsBtn').click()")
     for width in (280, 300, 360, 640):
         ui.size(width, 420)
         # Deleting the session on screen shows its toast and the Undo bar together.

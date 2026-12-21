@@ -16,19 +16,14 @@
   with wider side margins. Transcript text size and line spacing are unchanged.
   A saved System appearance, the previous default, becomes Dark once; Light and
   System remain available.
-- A capture row at the top holds Record/Stop, the title of the tab being
-  transcribed with a LIVE badge while listening, and Window. Settings is a tab
-  beside Transcript that replaces the transcript while open instead of
-  squeezing it; the panel always opens on the transcript. Status, the microphone
-  indicator, Download, Clear screen and Delete sit in a bar above the transcript.
-  Messages now refer to Settings rather than Preferences.
-- Each recording, from Record to Stop, is saved as a session in a new History
-  tab, kept in this browser until you delete it; it is never synced or uploaded.
-  Each session has Download and Delete, with Undo. Download no longer clears the
-  screen, the bar above the transcript no longer has Download or Delete, and
-  Delete no longer asks first. Record after Stop starts a new session on an empty
-  screen. The extension now requests `unlimitedStorage`, which adds no install
-  warning, so long meetings fit in History.
+- Each recording, from Record to Stop, is saved as a session in History, which
+  a new button at the right of the toolbar opens in place of the transcript.
+  History is kept in this browser until you delete it; it is never synced or
+  uploaded. Each session has Download and Delete, with Undo. The toolbar no
+  longer has Download or Delete, Download no longer clears the screen, and
+  Delete no longer asks first. Record after Stop starts a new session on an
+  empty screen. The extension now requests `unlimitedStorage`, which adds no
+  install warning, so long meetings fit in History.
 - A **You** toggle beside Clear screen shows your own speech live, each line
   labelled `You:` or `Meeting:`, so a copied passage says who spoke. It is off by
   default and remembered, and turning it on also turns on the microphone setting.

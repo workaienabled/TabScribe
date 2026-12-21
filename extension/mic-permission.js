@@ -72,7 +72,7 @@ el.allow.addEventListener('click', () => {
     const reported = await report(result.ok ? 'granted' : result.reason);
     if (cancelled) return;
     if (!reported) {
-      setStatus(`${outcome} The panel could not be notified. Return to TabScribe and turn the microphone off and on in Settings to retry.`, true);
+      setStatus(`${outcome} The panel could not be notified. Return to TabScribe and turn the microphone off and on in Preferences to retry.`, true);
       return;
     }
     if (!result.ok) return;
@@ -86,7 +86,7 @@ el.skip.addEventListener('click', async () => {
   cancelled = true;
   setStatus('Microphone skipped. Notifying TabScribe…');
   if (!await report('skipped')) {
-    setStatus('Microphone skipped. The panel could not be notified. Return to TabScribe and turn off the microphone in Settings.', true);
+    setStatus('Microphone skipped. The panel could not be notified. Return to TabScribe and turn off the microphone in Preferences.', true);
     return;
   }
   window.close();

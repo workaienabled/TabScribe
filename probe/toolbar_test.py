@@ -83,13 +83,12 @@ def record_toggle(ui):
 
 
 def icon_actions(ui):
-    """Transcript actions share the bar above the transcript, without a Copy button."""
+    """Capture and output actions share one row without a redundant Copy button."""
     top = ui.js("""(() => {
-      const row = document.querySelector('.view-bar');
-      const capture = document.querySelector('.capture-row');
+      const row = document.querySelector('.controls');
       const inRow = (id) => {
         const el = document.getElementById(id);
-        return !!(el && row && el.parentElement === row.querySelector('.bar-actions'));
+        return !!(el && row && el.parentElement === row);
       };
       const shape = (id) => {
         const el = document.getElementById(id);
@@ -107,27 +106,24 @@ def icon_actions(ui):
         copyAbsent: !document.getElementById('copyBtn'),
         clearInRow: inRow('clearScreenBtn'),
         clearScreen: shape('clearScreenBtn'),
-        order: [...row.children].map(el => el.id || el.className),
-        actionOrder: [...row.querySelector('.bar-actions').children].map(el => el.id
+        history: shape('historyBtn'),
+        historyInRow: inRow('historyBtn'),
+        order: [...row.children].map(el => el.id
           || (el.classList.contains('control-spacer') ? 'spacer' : 'separator')),
-        captureOrder: [...capture.children].map(el => el.id),
-        directButtons: [...row.querySelectorAll('button')].every(el => el.parentElement === row.querySelector('.bar-actions')),
+        directButtons: [...row.querySelectorAll('button')].every(el => el.parentElement === row),
         footerGone: !document.querySelector('footer.footer'),
       };
     })()""")
     ui.check('Copy is removed, not hidden or moved elsewhere', top['copyAbsent'], top)
-    ui.check("Clear screen sits directly in the transcript bar's action group",
-             top['clearInRow'] and top['directButtons'], top)
-    ui.check('the capture row holds Record, the source tab and the view switch',
-             top['captureOrder'] == ['recordBtn', 'source', 'popoutBtn'], top['captureOrder'])
-    ui.check('the transcript bar puts status first, then the microphone and Clear screen; '
-             'Download and Delete live in History',
-             top['order'] == ['status', 'bar-actions']
-             and top['actionOrder'] == ['micStatusBtn', 'youBtn', 'clearScreenBtn'],
-             [top['order'], top['actionOrder']])
+    ui.check('Clear screen and History are direct toolbar children',
+             top['clearInRow'] and top['historyInRow'] and top['directButtons'], top)
+    ui.check('capture controls precede the transcript controls, with History set apart',
+             top['order'] == ['recordBtn', 'micStatusBtn', 'popoutBtn', 'prefsBtn',
+                              'spacer', 'youBtn', 'clearScreenBtn', 'separator', 'historyBtn'],
+             top['order'])
     ui.check('the footer bar is gone entirely',
              top['footerGone'] is True, top['footerGone'])
-    check_icon_shapes(ui, {'clearScreen': top['clearScreen']})
+    check_icon_shapes(ui, {'clearScreen': top['clearScreen'], 'history': top['history']})
 
 
 def check_icon_shapes(ui, shapes):
@@ -226,16 +222,16 @@ def mic_indicator(ui):
               name: (el.getAttribute('aria-label') || ''),
               title: el.getAttribute('title') || '',
               text: el.innerText.trim(),
-              inRow: !!document.querySelector('.view-bar').contains(el)};
+              inRow: !!document.querySelector('.controls').contains(el)};
     })()""")
     if shape.get('missing'):
-        for name in ('the microphone indicator sits in the transcript bar',
+        for name in ('the microphone indicator sits in the control row',
                      'it is icon-only but still named',
                      'it reports a concrete state rather than a generic one',
                      'the indicator reports its state honestly'):
             ui.check(name, False, 'micStatusBtn missing')
         return
-    ui.check('the microphone indicator sits in the transcript bar', shape.get('inRow'), shape)
+    ui.check('the microphone indicator sits in the control row', shape.get('inRow'), shape)
     ui.check('it is icon-only but still named',
              shape.get('text') == '' and len(shape.get('name', '')) > 3, shape)
     ui.check('it reports a concrete state rather than a generic one',
