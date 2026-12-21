@@ -12,6 +12,12 @@
   with wider side margins. Transcript text size and line spacing are unchanged.
   A saved System appearance, the previous default, becomes Dark once; Light and
   System remain available.
+- A capture row at the top holds Record/Stop, the title of the tab being
+  transcribed with a LIVE badge while listening, and Window. Settings is a tab
+  beside Transcript that replaces the transcript while open instead of
+  squeezing it; the panel always opens on the transcript. Status, the microphone
+  indicator, Download, Clear screen and Delete sit in a bar above the transcript.
+  Messages now refer to Settings rather than Preferences.
 
 ## 1.0.2
 

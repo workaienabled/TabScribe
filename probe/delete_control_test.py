@@ -31,7 +31,7 @@ def delete_is_in_the_toolbar(ui):
     where = ui.js("""(() => {
       const btn = document.getElementById('clearBtn');
       if (!btn) return {missing: true};
-      const row = document.querySelector('.controls');
+      const row = document.querySelector('.view-bar');
       const prefs = document.getElementById('prefsPanel');
       return {
         inRow: row.contains(btn),
@@ -42,7 +42,7 @@ def delete_is_in_the_toolbar(ui):
         text: btn.textContent.trim(),
       };
     })()""")
-    ui.check('Delete transcript is in the control row', where.get('inRow') is True, where)
+    ui.check('Delete transcript is in the transcript bar', where.get('inRow') is True, where)
     ui.check('Delete transcript is no longer in preferences',
              where.get('inPrefs') is False, where)
     ui.check('it is an icon like the rest of the row',

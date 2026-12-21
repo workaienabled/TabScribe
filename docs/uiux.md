@@ -40,6 +40,34 @@ navigation, and recovery. `probe/focus_test.py` checks the meeting copy/download
 flow against real clipboard contents and downloaded files. Audio WER suites remain
 separate. Logs go to `artifacts/uiux/`.
 
+## Capture row and tabs
+
+This section describes the current layout. The toolbar sections that follow record
+the single-row layout it replaced.
+
+The panel now has three bands above the transcript:
+
+- **Capture row.** Record/Stop, the source tab's title under a small "This tab"
+  label, and Window/Sidebar. A red LIVE badge sits beside that label while speech
+  recognition is listening. The title is shortened with an ellipsis and its tooltip
+  holds it whole, so the row stays one line at 280px; the Window/Sidebar word is
+  never hidden.
+- **Transcript and Settings tabs.** Settings replaces the transcript while open
+  instead of pushing it down, so opening it can no longer squeeze the transcript
+  under the 80px floor in a short window. Settings scrolls on its own; the panel
+  always opens on Transcript, and nothing stores which tab was open. The arrow
+  keys move between the tabs, and Escape returns from Settings to Transcript.
+- **Transcript bar.** The recognition status at the left, and the microphone
+  indicator, Download, Clear screen, a divider and Delete at the right. A status
+  that fits on one line shares the bar with the actions; a longer one takes the
+  bar's full width and the actions move under it as one group, rather than the
+  status wrapping into a narrow column beside them.
+
+Measured on Chrome 159 with a listening status, the transcript keeps 200px at
+280×320 and 600px at 360×720. `probe/ui_refinement_test.py` and
+`probe/measure_button_row.py` assert one line per row, the 28px targets and no
+horizontal overflow from 280px up.
+
 ## The minimal toolbar
 
 One row, icons only, seven controls: Record, Copy, Download, Clear screen, then

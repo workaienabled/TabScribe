@@ -28,15 +28,19 @@ def preferences(ui):
           const labels=[...panel.querySelectorAll('label.check')].map(e=>{
             const b=e.getBoundingClientRect();return {text:e.textContent.trim(),w:b.width,h:b.height};
           });
-          const t=document.getElementById('transcript').getBoundingClientRect();
-          return {labels,panelBottom:r.bottom,transcriptTop:t.top,transcriptHeight:t.height,
+          return {labels,panelBottom:r.bottom,transcriptHidden:document.getElementById('transcriptView').hidden,
                   overflow:document.documentElement.scrollWidth>innerWidth};
         })()""")
         ui.check(f'{width}x{height}: six full labels have at least 28px hit height',
                  len(geometry['labels']) == 6 and all(r['h'] >= 28 and r['w'] >= 28 for r in geometry['labels']), geometry)
-        ui.check(f'{width}x{height}: settings do not cover or squeeze out the transcript',
-                 not geometry['overflow'] and geometry['panelBottom'] <= geometry['transcriptTop']
-                 and geometry['transcriptHeight'] >= 80, geometry)
+        ui.check(f'{width}x{height}: Settings replaces the transcript without overflowing the panel',
+                 not geometry['overflow'] and geometry['panelBottom'] <= height + 0.5
+                 and geometry['transcriptHidden'], geometry)
+        ui.js("document.getElementById('transcriptTab').click()")
+        back = ui.js("document.getElementById('transcript').getBoundingClientRect().height")
+        ui.check(f'{width}x{height}: the Transcript tab brings the transcript back at a usable height',
+                 back >= 80, back)
+        ui.js("document.getElementById('prefsBtn').click()")
     # Native pointer activation near the label's far edge, not the checkbox.
     ui.size(360, 620)
     ui.js("document.getElementById('selectToCopy').scrollIntoView({block:'nearest'})")
@@ -47,7 +51,10 @@ def preferences(ui):
                        button='left', clickCount=1, **point)
     ui.check('the full label toggles its real checkbox', ui.js("document.getElementById('selectToCopy').checked") != before)
     ui.chrome.wait_for_js(ui.sid, f"document.getElementById('selectToCopy').checked === {str(not before).lower()}")
-    # Escape uses native keyboard delivery and returns focus to the disclosure.
+    # Escape uses native keyboard delivery and returns focus to the Settings tab.
+    # A short window makes Settings scroll, so the reopen below can show that it
+    # starts again at the Language control.
+    ui.size(280, 320)
     ui.js("document.getElementById('selectToCopy').focus()")
     scrolled = ui.js("""(() => {
       const panel=document.getElementById('prefsPanel');
@@ -58,7 +65,7 @@ def preferences(ui):
              scrolled['scrollTop'] > 0 and scrolled['scrollTop'] == scrolled['maxScrollTop'], scrolled)
     key(ui, 'Escape', 'Escape', 27)
     closed = ui.js("({closed:document.getElementById('prefsPanel').hidden,focus:document.activeElement.id})")
-    ui.check('Escape closes settings and returns to the gear', closed['closed'] and closed['focus'] == 'prefsBtn', closed)
+    ui.check('Escape closes Settings and returns focus to its tab', closed['closed'] and closed['focus'] == 'prefsBtn', closed)
     key(ui, ' ', 'Space', 32)
     reopened = ui.js("""(() => {
       const panel=document.getElementById('prefsPanel'), r=panel.getBoundingClientRect();

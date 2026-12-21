@@ -82,12 +82,13 @@ def record_toggle(ui):
 
 
 def icon_actions(ui):
-    """Capture and output actions share one row without a redundant Copy button."""
+    """Transcript actions share the bar above the transcript, without a Copy button."""
     top = ui.js("""(() => {
-      const row = document.querySelector('.controls');
+      const row = document.querySelector('.view-bar');
+      const capture = document.querySelector('.capture-row');
       const inRow = (id) => {
         const el = document.getElementById(id);
-        return !!(el && row && el.parentElement === row);
+        return !!(el && row && el.parentElement === row.querySelector('.bar-actions'));
       };
       const shape = (id) => {
         const el = document.getElementById(id);
@@ -109,20 +110,24 @@ def icon_actions(ui):
         download: shape('downloadBtn'),
         clearScreen: shape('clearScreenBtn'),
         delete: shape('clearBtn'),
-        order: [...row.children].map(el => el.id
+        order: [...row.children].map(el => el.id || el.className),
+        actionOrder: [...row.querySelector('.bar-actions').children].map(el => el.id
           || (el.classList.contains('control-spacer') ? 'spacer' : 'separator')),
-        directButtons: [...row.querySelectorAll('button')].every(el => el.parentElement === row),
+        captureOrder: [...capture.children].map(el => el.id),
+        directButtons: [...row.querySelectorAll('button')].every(el => el.parentElement === row.querySelector('.bar-actions')),
         footerGone: !document.querySelector('footer.footer'),
       };
     })()""")
     ui.check('Copy is removed, not hidden or moved elsewhere', top['copyAbsent'], top)
-    ui.check('Download, Clear screen, and Delete are direct toolbar children',
+    ui.check("Download, Clear screen, and Delete sit directly in the transcript bar's action group",
              top['downloadInRow'] and top['clearInRow'] and top['deleteInRow']
              and top['directButtons'], top)
-    ui.check('capture controls precede grouped output actions, with Delete separated',
-             top['order'] == ['recordBtn', 'micStatusBtn', 'popoutBtn', 'prefsBtn',
-                              'spacer', 'downloadBtn', 'clearScreenBtn', 'separator', 'clearBtn'],
-             top['order'])
+    ui.check('the capture row holds Record, the source tab and the view switch',
+             top['captureOrder'] == ['recordBtn', 'source', 'popoutBtn'], top['captureOrder'])
+    ui.check('the transcript bar puts status first and separates Delete from Clear screen',
+             top['order'] == ['status', 'bar-actions']
+             and top['actionOrder'] == ['micStatusBtn', 'downloadBtn', 'clearScreenBtn', 'separator', 'clearBtn'],
+             [top['order'], top['actionOrder']])
     ui.check('the footer bar is gone entirely',
              top['footerGone'] is True, top['footerGone'])
     for key in ('download', 'clearScreen', 'delete'):
@@ -204,16 +209,16 @@ def mic_indicator(ui):
               name: (el.getAttribute('aria-label') || ''),
               title: el.getAttribute('title') || '',
               text: el.innerText.trim(),
-              inRow: !!document.querySelector('.controls').contains(el)};
+              inRow: !!document.querySelector('.view-bar').contains(el)};
     })()""")
     if shape.get('missing'):
-        for name in ('the microphone indicator sits in the control row',
+        for name in ('the microphone indicator sits in the transcript bar',
                      'it is icon-only but still named',
                      'it reports a concrete state rather than a generic one',
                      'the indicator reports its state honestly'):
             ui.check(name, False, 'micStatusBtn missing')
         return
-    ui.check('the microphone indicator sits in the control row', shape.get('inRow'), shape)
+    ui.check('the microphone indicator sits in the transcript bar', shape.get('inRow'), shape)
     ui.check('it is icon-only but still named',
              shape.get('text') == '' and len(shape.get('name', '')) > 3, shape)
     ui.check('it reports a concrete state rather than a generic one',

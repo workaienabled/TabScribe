@@ -35,9 +35,6 @@ export const DEFAULTS = {
   // Brief "Copied" toast on auto-copy. Separate from selectToCopy so the copying
   // can stay on while the confirmation is silenced.
   copyToast: true,
-  // Whether the preferences group is expanded. Remembered so the panel opens the
-  // way it was left rather than snapping shut every time.
-  prefsOpen: false,
   // Dark by default: its near-black background is easier on the eye during a
   // long meeting. System and Light remain choices.
   theme: 'dark',

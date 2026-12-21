@@ -185,7 +185,7 @@ for (const reason of ['network', 'language-not-supported', 'ended']) {
     assert.ok(el.issues.children.some(p => p.textContent.includes(MIC_MESSAGES[reason])));
     const html = readFileSync(new URL('../extension/sidepanel.html', import.meta.url), 'utf8');
     assert.match(html, /id="issues"[^>]*role="alert"/);
-    assert.ok(html.indexOf('id="issues"') > html.indexOf('id="status"'), 'warning is outside closed Preferences');
+    assert.ok(html.indexOf('id="issues"') < html.indexOf('id="prefsPanel"'), 'warning is outside the Settings view');
     assert.equal(el.status.textContent, 'Listening to the meeting.');
     h.onMicState({ running: false }); await settle();
     assert.ok(el.micHint.textContent.startsWith(MIC_MESSAGES[reason]), 'clean stop is not recovery');

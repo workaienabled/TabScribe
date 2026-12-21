@@ -281,12 +281,16 @@ def shell(ui):
     for w in [280, 300, 320, 340, 360, 430, 640]:
         ui.size(w, 620)
         fit = ui.js("""(() => {
-          const rs = ['recordBtn','micStatusBtn','popoutBtn','prefsBtn','downloadBtn','clearScreenBtn','clearBtn'].map(id => document.getElementById(id).getBoundingClientRect());
-          return {oneRow: Math.max(...rs.map(r=>r.top)) < Math.min(...rs.map(r=>r.bottom)),
-            targets: rs.every(r=>r.height>=24 && r.width>=28),
+          const rows = [['recordBtn','popoutBtn'], ['transcriptTab','prefsBtn'],
+                        ['micStatusBtn','downloadBtn','clearScreenBtn','clearBtn']];
+          const rect = id => document.getElementById(id).getBoundingClientRect();
+          const all = rows.flat().map(rect);
+          return {oneRow: rows.every(ids => { const rs = ids.map(rect);
+                    return Math.max(...rs.map(r=>r.top)) < Math.min(...rs.map(r=>r.bottom)); }),
+            targets: all.every(r=>r.height>=24 && r.width>=28),
             overflow: document.documentElement.scrollWidth > innerWidth};
         })()""")
-        ui.check(f'top row fits at {w}px with usable targets', fit['oneRow'] and fit['targets'] and not fit['overflow'], fit)
+        ui.check(f'each control row fits at {w}px with usable targets', fit['oneRow'] and fit['targets'] and not fit['overflow'], fit)
     ui.size(300, 460)
     ui.js("document.getElementById('prefsBtn').click()")
     info = ui.js("""(() => {
@@ -294,8 +298,8 @@ def shell(ui):
       return {inside: r.top >= 0 && r.bottom <= innerHeight, scroll: ['auto','scroll'].includes(getComputedStyle(p).overflowY)};
     })()""")
     ui.check('settings stay reachable in short windows', info['inside'] and info['scroll'], info)
-    ui.js("document.getElementById('prefsBtn').click()")
-    ui.check('gear closes preferences', ui.js("document.getElementById('prefsPanel').hidden"))
+    ui.js("document.getElementById('transcriptTab').click()")
+    ui.check('the Transcript tab closes Settings', ui.js("document.getElementById('prefsPanel').hidden && !document.getElementById('transcriptView').hidden"))
     ui.fixture(4)
     ui.js("document.querySelector('#transcript .seg').classList.add('interim')")
     ui.check('interim text is readable without italics', ui.js("getComputedStyle(document.querySelector('.seg.interim')).fontStyle === 'normal'"))

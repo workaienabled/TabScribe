@@ -30,11 +30,11 @@ def run(ui):
       chrome.storage.local.set=async()=>{throw new Error('preferences write denied')};
       document.getElementById('tsToggle').checked=true;
       document.getElementById('tsToggle').dispatchEvent(new Event('change'));""")
-    ui.chrome.wait_for_js(ui.sid,"document.getElementById('issues').innerText.includes('Preferences could not be saved')")
+    ui.chrome.wait_for_js(ui.sid,"document.getElementById('issues').innerText.includes('Settings could not be saved')")
     ui.check('preference write failure keeps the current choice and warns it may reset',
              ui.js("document.getElementById('tsToggle').checked") and 'may reset' in issue(ui), issue(ui))
     ui.js("chrome.storage.local.set=realLocalSet;document.getElementById('tsToggle').dispatchEvent(new Event('change'))")
-    ui.chrome.wait_for_js(ui.sid,"!document.getElementById('issues').innerText.includes('Preferences could not be saved')")
+    ui.chrome.wait_for_js(ui.sid,"!document.getElementById('issues').innerText.includes('Settings could not be saved')")
     ui.check('successful preference retry clears the persistence error', not issue(ui), issue(ui))
 
     corrupt={'snapshot': {'epoch':0, 'segments':[{'key':'0:0','text':None,'isFinal':True,'startedAt':0}]}, 'at':1}

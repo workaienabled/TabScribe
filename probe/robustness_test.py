@@ -170,24 +170,22 @@ def review(ui):
     ui.check('handing the tab over drops the pending Undo',
              ui.js("document.getElementById('undoBar').hidden"))
 
-    # Clear collapses Preferences as a consequence, not as a stored choice.
+    # Earlier versions stored whether Preferences was open. Settings is a view of
+    # its own now, and the panel opens on the transcript whatever was stored.
     ui.js("chrome.storage.local.set({prefs: {prefsOpen: true}})")
     ui.chrome.send('Page.reload', session_id=ui.sid)
     ui.chrome.wait_for_js(ui.sid, "document.getElementById('status').textContent.length > 0")
-    ui.fixture(2)
-    ui.capture_store()
-    ui.delete_transcript()
-    time.sleep(.4)
-    stored = ui.js("(async () => (await chrome.storage.local.get('prefs')).prefs.prefsOpen)()")
-    ui.check('Clear does not rewrite the stored Preferences-open choice', stored is True, stored)
+    opened = ui.js("({settings: !document.getElementById('prefsPanel').hidden, transcript: !document.getElementById('transcriptView').hidden})")
+    ui.check('a stored open-Preferences flag from an earlier version does not open Settings',
+             opened == {'settings': False, 'transcript': True}, opened)
 
     # Optional panels must never push the core Download control off-screen.
+    # Settings replaces the transcript view, so the model notice is the optional
+    # panel that can share it.
     ui.size(320, 380)
     ui.js("""(() => {
+      document.getElementById('transcriptTab').click();
       document.getElementById('modelPanel').hidden = false;
-      const p = document.getElementById('prefsPanel');
-      p.hidden = false;
-      document.getElementById('prefsBtn').setAttribute('aria-expanded', 'true');
     })()""")
     time.sleep(.3)
     fits = ui.js("""(() => {
@@ -196,19 +194,20 @@ def review(ui):
       return {downloadBottom: d.bottom, downloadTop: d.top,
               viewport: innerHeight, transcript: t.height};
     })()""")
-    ui.check('Download stays on screen with both optional panels open',
+    ui.check('Download stays on screen with the model notice open in a short window',
              fits['downloadBottom'] <= fits['viewport'] + 1 and fits['downloadTop'] >= 0,
              fits)
 
     # Failure messages must name controls that exist.
     labels = ui.js("""(() => {
-      const row = document.querySelector('.controls');
-      return {save: /\\bSave\\b/.test(row.innerText + ' ' +
+      const rows = [...document.querySelectorAll('.controls')];
+      return {rows: rows.length,
+              save: rows.some(row => /\\bSave\\b/.test(row.innerText + ' ' +
                 [...row.querySelectorAll('[aria-label]')]
-                  .map(e => e.getAttribute('aria-label')).join(' ')),
+                  .map(e => e.getAttribute('aria-label')).join(' '))),
               download: document.getElementById('downloadBtn').getAttribute('aria-label')};
     })()""")
-    ui.check('no control is named Save', not labels['save'], labels)
+    ui.check('no control is named Save', labels['rows'] == 2 and not labels['save'], labels)
 
     # The only irreversible control in the undo bar must say what it does.
     ui.check('Discard recovery copy is named for its effect',

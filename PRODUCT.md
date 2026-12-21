@@ -42,10 +42,13 @@
   Undo and its feedback says the text was cleared rather than claiming it is safe.
 - Keep default-on select-to-copy and the separate optional short “Copied” toast.
   Copy confirmation must not replace recognition status or flash the transcript.
-- Keep occasional settings behind the gear. Theme, reading size, language, and
-  ergonomic preferences must not clutter the main view. Group capture controls
-  at the left and Download, screen-only Clear, and Delete at the right. Separate
-  destructive Delete with a divider and retain confirmation for new work and Undo.
+- Keep occasional settings in the Settings tab. Theme, reading size, language, and
+  ergonomic preferences must not clutter the main view, and Settings replaces the
+  transcript while open rather than squeezing it. Keep capture in one row above
+  the tabs: Record/Stop, the source tab's title with a LIVE badge while listening,
+  and Window. Put Download, screen-only Clear, and Delete in the bar above the
+  transcript. Separate destructive Delete with a divider and retain confirmation
+  for new work and Undo.
 - Before any transcript exists, show the source tab's title and site in a visible
   box, with independent capture-connection and audio-activity status. Audio activity
   does not prove that speech was detected. Include the close-TabScribe, reload-tab,
@@ -54,7 +57,8 @@
 - Preserve selection-safe updates, audible tab playback, remembered window size,
   and the on-device-only default. No model-ready/Done banner.
 - Keep the Window/Sidebar text label at every supported width. Do not hide that
-  word to fit the toolbar; reduce spacing or hide the decorative icon instead.
+  word to fit the capture row; shorten the tab title or hide the decorative icon
+  instead.
 - Keep a quiet way back to the live end after selecting or reviewing older text,
   without covering the words the user is trying to copy.
 

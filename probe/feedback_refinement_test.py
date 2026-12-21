@@ -7,7 +7,6 @@ from ux_test import UI
 
 def feedback(ui):
     ui.fixture(8)
-    ui.js("document.getElementById('prefsBtn').click()")
     for width in (280, 300, 360, 640):
         ui.size(width, 420)
         # Trigger the real toast and confirmation together in one event turn.
@@ -30,11 +29,11 @@ def feedback(ui):
         # Focus may leave this nonmodal question while the user reads/copies.
         ui.js("document.getElementById('transcript').focus()")
         key(ui,'Escape','Escape',27)
-        state=ui.js("({hidden:document.getElementById('confirmBar').hidden,prefsOpen:!document.getElementById('prefsPanel').hidden})")
+        state=ui.js("({hidden:document.getElementById('confirmBar').hidden,transcript:!document.getElementById('transcriptView').hidden,settings:!document.getElementById('prefsPanel').hidden})")
         ui.check(f'{width}px: Escape cancels the question even after focus leaves it',state['hidden'],state)
-        ui.check(f'{width}px: cancelling the question does not also close Preferences',state['prefsOpen'],state)
-        # Cleanup also works against old code, allowing every width to run RED.
-        ui.js("document.getElementById('confirmCancelBtn').click();document.getElementById('showHiddenBtn').click(); if(document.getElementById('prefsPanel').hidden)document.getElementById('prefsBtn').click()")
+        ui.check(f'{width}px: cancelling the question leaves the transcript view in place',
+                 state['transcript'] and not state['settings'],state)
+        ui.js("document.getElementById('confirmCancelBtn').click();document.getElementById('showHiddenBtn').click()")
     ui.check('cancelling every question left the actual transcript intact',ui.js("document.querySelectorAll('.seg').length") == 8)
 
 

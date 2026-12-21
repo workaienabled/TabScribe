@@ -71,7 +71,8 @@ function transferController({ respond, saved, extraFunctions = [], getUserMedia 
   const messages = [], writes = [], timers = new Map();
   const storage = saved ? { liveTranscript: structuredClone(saved) } : {};
   const el = Object.fromEntries(['record', 'popout', 'status', 'issues', 'transcript',
-    'download', 'undoBar', 'includeMic', 'dot', 'captureHelp'].map(name => [name, element()]));
+    'download', 'undoBar', 'includeMic', 'dot', 'captureHelp', 'recordLabel',
+    'liveBadge'].map(name => [name, element()]));
   const track = { readyState: 'live', addEventListener() {}, stop() { this.readyState = 'ended'; } };
   const stream = { getAudioTracks: () => [track], getTracks: () => [track] };
   let timerId = 0, starts = 0, now = 1000;
@@ -80,6 +81,7 @@ function transferController({ respond, saved, extraFunctions = [], getUserMedia 
     'claimHandoff', 'reclaimAfterSwitch', 'restoreStoredTranscript', 'restoreAutosave',
     'flushAutosave', 'scheduleAutosave', 'ensureTranscriber', 'showIssue', 'setStatus',
     'setState', 'armCapture', 'armCaptureAttempt', 'teardown', 'workerRequest', 'setRecording',
+    'refreshLive',
     ...extraFunctions,
   ], {
     Transcriber, TranscriptStore, MicTranscriber, el, Date: Clock,

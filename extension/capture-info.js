@@ -1,7 +1,8 @@
 /** Empty-transcript diagnostics. Never changes capture or recognition state. */
 export class CaptureInfo {
-  constructor({ box, title, site, audio }, tabs = chrome.tabs) {
-    this.el = { box, title, site, audio };
+  constructor({ box, title, site, audio, heading = null }, tabs = chrome.tabs) {
+    // `heading` is the capture row's copy of the title, visible in every state.
+    this.el = { box, title, site, audio, heading };
     this.tabs = tabs;
     this.tabId = null;
     this.targetVersion = 0;
@@ -32,6 +33,11 @@ export class CaptureInfo {
 
   showTarget(tab) {
     this.el.title.textContent = tab.title || 'Tab title unavailable';
+    if (this.el.heading) {
+      this.el.heading.textContent = this.el.title.textContent;
+      // The row shortens a long title with an ellipsis; the tooltip has it whole.
+      this.el.heading.title = this.el.title.textContent;
+    }
     let site = '';
     try {
       const url = new URL(tab.url);

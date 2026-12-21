@@ -44,10 +44,12 @@ def stripped_chrome(ui):
              shape['controls'] and shape['transcript'], shape)
     ui.check('the status line remains for errors', shape['status'], shape)
 
-    # With the bars gone the transcript should start near the top of the panel.
+    # Above the transcript sit only the capture row, the Transcript/Settings tabs
+    # and the transcript's own bar: about 120px at 360px wide. A header or a
+    # footer coming back would push it lower.
     top = ui.js("Math.round(document.getElementById('transcript').getBoundingClientRect().top)")
-    ui.check('the transcript starts high in the panel, not below two bars',
-             top < 80, {'top': top})
+    ui.check('the transcript starts right below the capture row, tabs and its bar',
+             top <= 130, {'top': top})
 
 
 def popout_has_a_label(ui):
