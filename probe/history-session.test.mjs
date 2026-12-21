@@ -225,6 +225,17 @@ test('while the session grows, History is written at most once per 30 seconds', 
   assert.equal(historyTimers().length, 1);
 });
 
+test('an open History tab lists the session being recorded once it has text', async () => {
+  const { h, say } = setup();
+  let redraws = 0;
+  h.refreshHistory = async () => { redraws += 1; };
+  await h.beginSession();
+  const before = redraws;
+  say('First words.');
+  h.render(h.transcriber.store);
+  assert.ok(redraws > before, 'History is redrawn without waiting for the 30-second write');
+});
+
 test('a session with no text writes nothing to History', async () => {
   const { h, history } = setup();
   await h.beginSession();

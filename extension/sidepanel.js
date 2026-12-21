@@ -807,6 +807,9 @@ function scheduleHistorySave() {
     historyTimer = null;
     void saveSession();
   }, session.endedAt === null ? HISTORY_SAVE_MS : HISTORY_LATE_SAVE_MS);
+  // An open History tab lists the session on screen, which may have just
+  // gained its first words; it need not wait for the write to show it.
+  void refreshHistory();
 }
 
 /**
