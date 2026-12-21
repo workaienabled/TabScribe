@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "TabScribe",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "Live on-device transcription of any Chrome tab's audio, with copy and export. Uses the same speech engine as Chrome Live Caption.",
   "minimum_chrome_version": "139",
   "permissions": [

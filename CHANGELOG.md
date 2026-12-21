@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
 - With TabScribe open in two windows, one window writes each recording: the
   one that shows it. TabScribe opened in a second window starts empty rather
