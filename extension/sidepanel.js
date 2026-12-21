@@ -2437,8 +2437,8 @@ async function refreshMicPermission() {
     setMicHint('Chrome is blocking the microphone for TabScribe. Allow it from the '
       + 'address-bar icon, then press Record again.', true);
   } else {
-    setMicHint('Your own speech is added to the downloaded transcript only — never '
-      + 'shown live. Chrome needs to ask for the microphone once.', false);
+    setMicHint('Your own speech is added to the downloaded transcript, and shown '
+      + 'live when You is on. Chrome needs to ask for the microphone once.', false);
   }
   return state;
 }

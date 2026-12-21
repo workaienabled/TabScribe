@@ -62,6 +62,23 @@ for (const [reason, error] of [
   });
 }
 
+// You shows your own speech live, so no microphone hint may say it never is.
+for (const state of ['granted', 'prompt']) {
+  test(`the microphone hint for permission "${state}" agrees with the You toggle`, async () => {
+    const el = { micHint: element(), micGrant: element(), micStatus: element(),
+      includeMic: element(), issues: element() };
+    el.includeMic.checked = true;
+    const h = controller(['refreshMicPermission', 'setMicHint', 'showIssue', 'setMicIndicator'], {
+      el, micBlocked: false, micGranted: false, mic: null, issues: new Map(),
+      document: { createElement: element },
+      MicTranscriber: { permissionState: async () => state },
+    });
+    assert.equal(await h.refreshMicPermission(), state);
+    assert.doesNotMatch(el.micHint.textContent, /never shown live|transcript only/);
+    assert.match(el.micHint.textContent, /shown live when You is on/);
+  });
+}
+
 function savedTranscript(text = 'Recovered meeting speech') {
   return { snapshot: { epoch: 1, segments: [
     { key: '1:0', text, isFinal: true, startedAt: 1000 },
