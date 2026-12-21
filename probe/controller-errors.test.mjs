@@ -356,6 +356,55 @@ for (const type of ['OPEN_WINDOW', 'BACK_TO_PANEL']) {
   });
 }
 
+// One view writes each session: a switch hands the session over with the text.
+const held = async (c, id) => (await navigator.locks.query()).held
+  .some(lock => lock.name === `${c.h.SESSION_LOCK}${id}`);
+
+for (const type of ['OPEN_WINDOW', 'BACK_TO_PANEL']) {
+  test(`${type} lets the session go for the receiving view`, async () => {
+    const c = sourceController(type, () => { throw new Error('Successful transfer reply lost'); });
+    const id = c.h.session.id;
+    assert.equal(await held(c, id), true, 'the source holds its session before the switch');
+    await c.invoke();
+    assert.equal(c.h.handedOff, true);
+    assert.equal(await held(c, id), false, 'the receiving view can take it');
+  });
+
+  test(`${type} cancellation gives the source its session back`, async () => {
+    const c = sourceController(type, () => ({ ok: false, safeToResume: true, error: 'Transfer cancelled' }));
+    const id = c.h.session.id;
+    await c.invoke();
+    assert.equal(c.h.handedOff, false);
+    assert.equal(await held(c, id), true);
+  });
+}
+
+const handedSession = { id: 'handed-over', title: 'Standup', startedAt: 5, updatedAt: 9, endedAt: null };
+
+test('the receiving view holds the session it was handed', async () => {
+  const c = transferController({ respond: async message => {
+    if (message.type === 'CLAIM_HANDOFF') return {
+      ok: true, handoffId: 'transfer-1', resume: false, ...savedTranscript('Handed over'), session: handedSession,
+    };
+    if (message.type === 'ACK_HANDOFF') return { ok: true };
+  } });
+  assert.equal((await c.h.claimHandoff()).received, true);
+  assert.equal(c.h.session.id, 'handed-over');
+  assert.equal(await held(c, 'handed-over'), true);
+});
+
+test('a receiver whose transfer is not confirmed lets the session go', async () => {
+  const c = transferController({ respond: async message => {
+    if (message.type === 'CLAIM_HANDOFF') return {
+      ok: true, handoffId: 'transfer-1', resume: false, ...savedTranscript('Handed over'), session: handedSession,
+    };
+    if (message.type === 'ACK_HANDOFF') return { ok: false, error: 'ACK rejected' };
+  } });
+  assert.equal((await c.h.claimHandoff()).failed, true);
+  assert.equal(await c.h.flushAutosave(), false, 'the receiver is read-only');
+  assert.equal(await held(c, 'handed-over'), false, 'the source can resume it');
+});
+
 // A settled envelope from the outbound transfer is not the announced return.
 test('pending return polls past a previous accepted envelope, then ACKs and resumes the new handoff', async () => {
   let claims = 0;

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- With TabScribe open in two windows, one window writes each recording: the
+  one that shows it. TabScribe opened in a second window starts empty rather
+  than take the recording over from its recovery copy, and a session in
+  History can be deleted only in the window that shows it, or once that window
+  is closed. A second window could otherwise overwrite newer text in History,
+  or write back a session deleted in the other.
 - Pressing Stop while someone is speaking no longer cuts the last line down to
   its first few words. Chrome 159 answers that Stop with a shortened final
   result; the text already shown is now kept.

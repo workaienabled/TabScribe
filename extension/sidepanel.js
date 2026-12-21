@@ -711,14 +711,29 @@ function restoreStoredTranscript(saved) {
 
 /** Restore a transcript left behind by a previous panel document. */
 async function restoreAutosave() {
+  let claimed = null;
   try {
     const stored = await chrome.storage.session.get(AUTOSAVE_KEY);
-    const saved = stored[AUTOSAVE_KEY];
+    let saved = stored[AUTOSAVE_KEY];
     if (!saved) return false;
+    // A session that another open view shows stays that view's: this one
+    // starts empty rather than become a second writer. A read-only view
+    // writes nothing, and may show it.
+    if (!handoffBlocked && history.isSessionMeta(saved.session)) {
+      claimed = saved.session.id;
+      if (!(await claimSession(claimed, SESSION_CLAIM_WAIT_MS))) return false;
+      // That view may have rewritten or emptied the copy as it let go.
+      saved = (await chrome.storage.session.get(AUTOSAVE_KEY))[AUTOSAVE_KEY];
+      if (saved?.session?.id !== claimed) {
+        releaseSession(claimed);
+        return false;
+      }
+    }
     restoreStoredTranscript(saved);
     showIssue('restore');
     return !transcriber.store.isEmpty() || !!mic?.hasText();
   } catch (e) {
+    if (claimed && session?.id !== claimed) releaseSession(claimed);
     // Do not overwrite an unreadable recovery copy with an empty/new document.
     autosaveBlocked = true;
     showIssue('restore', `The previous transcript could not be restored: ${e?.message || e}. Its recovery copy was not overwritten. Keep this view open and download any new transcript from History before closing.`);
@@ -750,6 +765,58 @@ let historySaved = false;
 // The most recent History delete, kept in this document's memory for Undo.
 let historyUndo = null;
 
+/*
+ * One TabScribe view writes each session: the one that shows it. That view
+ * holds an exclusive Web Lock named for the session, from Record or adoption
+ * until the session leaves its screen or goes to the other view in a switch;
+ * Chrome releases the locks of a view that closes. History and the recovery
+ * copy are shared by every open view, so without this a second window could
+ * adopt the same session from the recovery copy and overwrite newer text, or
+ * delete a session that the view showing it then writes back.
+ */
+const locks = navigator.locks;
+const SESSION_LOCK = 'tabscribe-session:';
+// How long to wait for a session another view is letting go of: a view that
+// closes, or the other side of a switch, releases it within moments.
+const SESSION_CLAIM_WAIT_MS = 1500;
+// Session id -> promise of whether this view holds the session's lock.
+const ownedSessions = new Map();
+const sessionReleases = new Map();
+
+/**
+ * Take a session's lock, waiting up to waitMs while another view holds it.
+ * Resolves true once this view holds it, which lasts until releaseSession().
+ */
+function claimSession(id, waitMs = 0) {
+  const known = ownedSessions.get(id);
+  if (known) return known;
+  let settle;
+  const claim = new Promise((resolve) => { settle = resolve; });
+  // Recorded before the request: a lock manager may grant within request().
+  ownedSessions.set(id, claim);
+  const options = waitMs > 0 ? { signal: AbortSignal.timeout(waitMs) } : { ifAvailable: true };
+  locks.request(SESSION_LOCK + id, options, (lock) => {
+    // Not granted, or released while the request waited.
+    if (!lock || ownedSessions.get(id) !== claim) {
+      settle(false);
+      return undefined;
+    }
+    settle(true);
+    return new Promise((release) => { sessionReleases.set(id, release); });
+  }).catch(() => settle(false));
+  claim.then((held) => {
+    if (!held && ownedSessions.get(id) === claim) ownedSessions.delete(id);
+  });
+  return claim;
+}
+
+/** Let a session go, for another view to adopt or delete. */
+function releaseSession(id) {
+  ownedSessions.delete(id);
+  sessionReleases.get(id)?.();
+  sessionReleases.delete(id);
+}
+
 function hasTranscriptText() {
   return !!((transcriber && !transcriber.store.isEmpty()) || mic?.hasText());
 }
@@ -764,23 +831,29 @@ function sessionData() {
 
 function newSession() {
   const now = Date.now();
-  return { id: history.createSessionId(), title: targetTitle, startedAt: now, updatedAt: now, endedAt: null };
+  const id = history.createSessionId();
+  // No other view knows a new id, so its lock is free.
+  void claimSession(id);
+  return { id, title: targetTitle, startedAt: now, updatedAt: now, endedAt: null };
 }
 
 /**
- * Continue the session of text restored from another document. Text from an
- * earlier version carries no session record, and gets a new session.
+ * Continue the session of text restored from another document; the caller has
+ * claimed it, unless this view is read-only. Text from an earlier version
+ * carries no session record, and gets a new session.
  */
 function adoptSession(meta) {
   clearTimeout(historyTimer);
   historyTimer = null;
   historySaved = false;
+  const previous = session?.id;
   if (history.isSessionMeta(meta)) {
     const { id, title, startedAt, updatedAt, endedAt } = meta;
     session = { id, title, startedAt, updatedAt, endedAt };
-    return;
+  } else {
+    session = hasTranscriptText() ? newSession() : null;
   }
-  session = hasTranscriptText() ? newSession() : null;
+  if (previous && previous !== session?.id) releaseSession(previous);
 }
 
 /**
@@ -811,6 +884,9 @@ async function saveSession() {
   if (!session || handedOff || handoffBlocked) return false;
   if (!hasTranscriptText()) return true;
   const id = session.id;
+  // Only the view that holds the session writes it. A held lock is checked
+  // without waiting, so a write on page hide still starts before unload.
+  if (!sessionReleases.has(id) && (!(await claimSession(id)) || session?.id !== id)) return false;
   const entry = { ...session, title: session.title || targetTitle, updatedAt: Date.now() };
   try {
     await history.save(entry, sessionData());
@@ -845,10 +921,12 @@ async function beginSession() {
         return;
       }
     }
+    const stopped = session.id;
     session = null;
     resetTranscript();
     // History holds the stopped session: a panel opened now starts empty too.
-    void flushAutosave();
+    // Another view may adopt or delete it once the recovery copy is emptied.
+    void flushAutosave().finally(() => releaseSession(stopped));
   }
   // Text on screen without a session (restored from an earlier version) joins it.
   session = newSession();
@@ -898,6 +976,14 @@ function resetTranscript() {
  * Undo brings back both, from this document's memory.
  */
 async function deleteHistoryEntry(id) {
+  if (session?.id === id && recordingInProgress()) return;
+  // Only the view that holds a session may delete it: another view showing it
+  // would write it back, or record on into an entry that no longer exists. A
+  // delete of the same session in another view holds it only for moments.
+  if (!(await claimSession(id, session?.id === id ? 0 : SESSION_CLAIM_WAIT_MS))) {
+    showIssue('history', 'This session is open in another TabScribe view. Delete it there, or close that view first.');
+    return;
+  }
   const current = session?.id === id;
   if (current && recordingInProgress()) return;
   let screen = null;
@@ -915,18 +1001,32 @@ async function deleteHistoryEntry(id) {
   } catch (e) {
     if (screen && !session && !hasTranscriptText()) {
       restoreStoredTranscript({ ...screen.data, session: screen.session });
+    } else {
+      releaseSession(id);
     }
     showIssue('history', `Could not delete the session: ${e?.message || e}.`);
     return;
   }
   if (!removed && !screen) {
     // Another TabScribe view deleted it first: there is nothing to undo here.
+    releaseSession(id);
     void refreshHistory();
     return;
   }
-  // Empty the recovery copy now, not after the autosave delay: a panel opened
-  // in between would restore the deleted text, and Record there would save it.
-  if (screen) void flushAutosave();
+  if (screen) {
+    // Empty the recovery copy now, not after the autosave delay: a panel opened
+    // in between would restore the deleted text, and Record there would save it.
+    void flushAutosave().finally(() => releaseSession(id));
+  } else {
+    // A view that closed with this session on screen left it in the recovery
+    // copy, where a view opened later would find it. No view can adopt it
+    // while this one holds the session.
+    try {
+      const stored = await chrome.storage.session.get(AUTOSAVE_KEY);
+      if (stored[AUTOSAVE_KEY]?.session?.id === id) await chrome.storage.session.remove(AUTOSAVE_KEY);
+    } catch (e) { /* History no longer lists it; the copy is only a recovery aid. */ }
+    releaseSession(id);
+  }
   historyUndo = { removed, screen };
   el.undoLabel.textContent = 'Session deleted';
   el.undoBar.hidden = false;
@@ -944,8 +1044,14 @@ async function undoHistoryDelete() {
   // its History copy.
   const fromScreen = undo.screen && { meta: undo.screen.session, data: undo.screen.data };
   const entry = fromScreen ?? undo.removed;
-  // The session returns to the screen only if nothing was recorded since.
-  const backOnScreen = !!undo.screen && !session && !hasTranscriptText();
+  // The session returns to the screen only if nothing was recorded since, and
+  // only while this view holds it.
+  let backOnScreen = !!undo.screen && !session && !hasTranscriptText();
+  if (backOnScreen) {
+    const { id } = undo.screen.session;
+    backOnScreen = await claimSession(id) && !session && !hasTranscriptText();
+    if (!backOnScreen) releaseSession(id);
+  }
   if (backOnScreen) {
     restoreStoredTranscript({ ...undo.screen.data, session: undo.screen.session });
     // The restore leaves the recovery copy alone, but the delete emptied it, and
@@ -1675,6 +1781,9 @@ async function releaseForTransfer() {
     savedText: '',
     session,
   };
+  // The session goes with the text: the receiving view becomes its only
+  // writer. recoverTransfer() takes it back if the switch is cancelled.
+  if (session) releaseSession(session.id);
   await teardown();
   el.record.disabled = true;
   return payload;
@@ -1691,6 +1800,11 @@ function explainReadOnlyView(action) {
 }
 
 async function recoverTransfer(wasRunning, message, released, safeToResume = false) {
+  // The session went with the transfer. Resume only once it is this view's
+  // again; a receiver whose transfer failed lets go of it.
+  if (safeToResume && session && !(await claimSession(session.id, SESSION_CLAIM_WAIT_MS))) {
+    safeToResume = false;
+  }
   switching = false;
   if (!safeToResume) {
     // A lost reply is not a cancelled transfer: the receiver may already own it.
@@ -1903,6 +2017,12 @@ async function claimHandoff({ waitMs = 0 } = {}) {
       if (!res?.ok) throw new Error(res?.error || 'The background service did not return a transcript.');
       if (res.handoffId) {
         switching = true;
+        // The other view let the session go before sending it. This view
+        // becomes its only writer, or stays read-only.
+        if (history.isSessionMeta(res.session)
+            && !(await claimSession(res.session.id, SESSION_CLAIM_WAIT_MS))) {
+          throw new Error('Another TabScribe view still holds this session.');
+        }
         restoreStoredTranscript(res);
         restored = true;
         const accepted = await workerRequest({ type: 'ACK_HANDOFF', handoffId: res.handoffId, receiverId });
@@ -1919,8 +2039,10 @@ async function claimHandoff({ waitMs = 0 } = {}) {
     } catch (e) {
       switching = false;
       // A failed receiver must not overwrite the source's recovery copy or arm
-      // capture independently. The source will resume or show its own failure.
+      // capture independently. The source will resume or show its own failure,
+      // and needs the session back to resume.
       handoffBlocked = true;
+      if (session) releaseSession(session.id);
       el.record.disabled = true;
       // The status may still read "Bringing the transcript back…" from the
       // announced wait; that promise is now broken and must not stand beside

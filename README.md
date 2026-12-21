@@ -90,6 +90,10 @@ name; none carries its meaning in colour alone.
     removes it. While a session grows, History is updated at most every 30
     seconds, and at once on Stop or when the view closes, so if Chrome itself
     ends abruptly the last seconds may be missing from History.
+  - With TabScribe open in two windows, each session belongs to the window
+    that shows it. TabScribe opened in a second window starts empty rather
+    than take that session over, and the session can be deleted only in its
+    own window, or once that window is closed.
 - **Your transcript survives closing either view.** It is saved continuously and
   restored the next time you open TabScribe, so closing the side panel, closing
   the pop-out window, or closing the browser does not lose the meeting. This

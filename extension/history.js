@@ -13,7 +13,9 @@
  * rewrite each other's entries. A save writes both keys in one storage call.
  *
  * Within one document, operations run in order through one queue, so a delete
- * issued after a save of the same session is not undone by that save.
+ * issued after a save of the same session is not undone by that save. Across
+ * documents, sidepanel.js lets only the view that holds a session's lock save
+ * or delete that session.
  */
 
 const META = 'historyMeta:';

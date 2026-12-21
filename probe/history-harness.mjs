@@ -4,7 +4,8 @@
 import { isSessionMeta } from '../extension/history.js';
 
 export const HISTORY_FUNCTIONS = ['hasTranscriptText', 'sessionData', 'newSession', 'adoptSession',
-  'scheduleHistorySave', 'saveSession', 'beginSession', 'endSession', 'resetTranscript'];
+  'scheduleHistorySave', 'saveSession', 'beginSession', 'endSession', 'resetTranscript',
+  'claimSession', 'releaseSession'];
 
 export function fakeHistory() {
   const saved = new Map();
@@ -56,9 +57,17 @@ export function recoveryCopyBindings() {
   };
 }
 
+// Node's Web Locks stand in for Chrome's. Each harness gets its own lock names,
+// as if it were the only TabScribe view in its own browser. Read once: some
+// tests replace globalThis.navigator.
+const lockManager = navigator.locks;
+let browsers = 0;
+
 /** Bindings the session functions read. Spread first, so a harness can override any. */
 export function historyBindings(history = fakeHistory()) {
   return {
+    locks: lockManager, AbortSignal, SESSION_LOCK: `harness-${++browsers}-session:`,
+    SESSION_CLAIM_WAIT_MS: 50, ownedSessions: new Map(), sessionReleases: new Map(),
     history, session: null, historyTimer: null, historySaved: false, historyUndo: null,
     HISTORY_SAVE_MS: 30000, HISTORY_LATE_SAVE_MS: 1200, nodes: new Map(), arrival: new Map(), MIC_KEY: 'you:', screenHidden: new Set(), heldUpdates: false,
     following: true, refreshHistory: async () => {}, refreshSelectionUi() {},

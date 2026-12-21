@@ -125,6 +125,18 @@ own copy, and one session disappeared. Listing reads only the meta keys.
   On Chrome 159 it adds no install warning: `getPermissionWarningsByManifest`
   returns the same list with and without it. History is never synced or
   uploaded, and uninstalling TabScribe removes it.
+- **One writer per session.** History and the recovery copy are shared by
+  every TabScribe view in the browser profile. The view that shows a session
+  holds a Web Lock named for it and is the only one that saves or deletes it.
+  A view that opens while another shows the session in the recovery copy waits
+  up to 1.5 seconds for it, then starts empty; Chrome releases a closed view's
+  locks, and a switch hands the session over with the text. Delete in any
+  other view says the session is open in another view. Deleting a stored
+  session also deletes a recovery copy that still holds it, so a view opened
+  later cannot bring it back. Without this, a second window restored the same
+  session and could overwrite newer text, or write back a session deleted in
+  the other. `probe/two_views_test.py` runs these cases in real panels side by
+  side.
 
 The sections below record how the toolbar came to be and the Download and
 Delete designs that History replaced. `probe/history_test.py` drives the whole

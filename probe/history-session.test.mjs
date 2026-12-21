@@ -73,16 +73,22 @@ function sessionArea() {
 const FUNCTIONS = ['hasTranscriptText', 'sessionData', 'newSession', 'adoptSession', 'scheduleHistorySave',
   'saveSession', 'beginSession', 'endSession', 'resetTranscript', 'restoreStoredTranscript',
   'deleteHistoryEntry', 'undoHistoryDelete', 'storedTranscript', 'transcriptText',
-  'flushAutosave', 'scheduleAutosave'];
+  'flushAutosave', 'scheduleAutosave', 'restoreAutosave', 'claimSession', 'releaseSession'];
 
-function setup({ recording = false, title = 'Weekly sync – Google Meet' } = {}) {
+// Each setup() is one TabScribe view. Views made from the same `shared` use one
+// History, one recovery copy and one lock space, as views in one browser do;
+// Node's Web Locks stand in for Chrome's, under a name prefix per browser.
+let browsers = 0;
+
+function setup({ recording = false, title = 'Weekly sync – Google Meet', shared = {} } = {}) {
   const clock = { now: 1_700_000_000_000 };
   class FakeDate extends Date { static now() { return clock.now; } }
   const timers = new Map();
   let nextTimer = 0;
   const issues = new Map();
-  const history = fakeHistory();
-  const area = sessionArea();
+  const history = shared.history ?? fakeHistory();
+  const area = shared.area ?? sessionArea();
+  const lockSpace = shared.lockSpace ?? `test-browser-${++browsers}:`;
   const el = Object.fromEntries(['transcript', 'empty', 'jumpLatest', 'undoBar', 'undoLabel',
     'timestamps', 'includeMic'].map(name => [name, element()]));
   el.undoBar.hidden = true;
@@ -100,6 +106,8 @@ function setup({ recording = false, title = 'Weekly sync – Google Meet' } = {}
     autosaveTimer: null, lastStore: null,
     AUTOSAVE_KEY: 'liveTranscript', autosaveQueue: Promise.resolve(), autosaveBlocked: false,
     chrome: { storage: { session: area } },
+    locks: navigator.locks, AbortSignal, SESSION_LOCK: `${lockSpace}session:`, SESSION_CLAIM_WAIT_MS: 50,
+    ownedSessions: new Map(), sessionReleases: new Map(),
     setTimeout(fn, ms) { const id = ++nextTimer; timers.set(id, { fn, ms }); return id; },
     clearTimeout(id) { timers.delete(id); },
     window: { getSelection: () => ({ anchorNode: null, removeAllRanges() {} }) },
@@ -128,7 +136,10 @@ function setup({ recording = false, title = 'Weekly sync – Google Meet' } = {}
     return area.items.get('liveTranscript') ?? null;
   };
   return { h, el, history, transcriber, mic, clock, timers, issues, say, fire, copy,
-    setRecording(on) { recording = on; } };
+    shared: { history, area, lockSpace },
+    setRecording(on) { recording = on; },
+    // Chrome releases a closed view's locks.
+    close() { for (const id of [...(h.ownedSessions?.keys() ?? [])]) h.releaseSession(id); } };
 }
 
 test('Record opens a session named after the tab being transcribed', async () => {
@@ -585,4 +596,115 @@ test('deleting a session another view already deleted offers no Undo', async () 
   await h.deleteHistoryEntry('gone');
   assert.equal(el.undoBar.hidden, true);
   assert.equal(h.historyUndo, null);
+});
+
+// Two views at once. One view writes each session: the one that shows it.
+
+test('a second view does not take over a session another view is showing', async () => {
+  const a = setup();
+  await a.h.beginSession();
+  a.say('Only the first view writes this.');
+  await a.h.flushAutosave();
+  const b = setup({ shared: a.shared });
+  assert.equal(await b.h.restoreAutosave(), false);
+  assert.equal(b.h.session, null);
+  assert.equal(b.h.transcriber.store.isEmpty(), true);
+  assert.equal((await a.copy()).session.id, 'id-1', 'the recovery copy stays with the first view');
+});
+
+test('a view adopts a session once the view that showed it has closed', async () => {
+  const a = setup();
+  await a.h.beginSession();
+  a.say('Carried over after closing.');
+  await a.h.flushAutosave();
+  a.close();
+  const b = setup({ shared: a.shared });
+  assert.equal(await b.h.restoreAutosave(), true);
+  assert.equal(b.h.session.id, 'id-1');
+  assert.equal(b.h.transcriber.store.toText(), 'Carried over after closing.');
+});
+
+for (const recording of [true, false]) {
+  test(`a session ${recording ? 'being recorded' : 'stopped'} in another view cannot be deleted from this one`, async () => {
+    const a = setup({ recording });
+    await a.h.beginSession();
+    a.say('Shown in the first view.');
+    if (recording) await a.h.saveSession();
+    else await a.h.endSession();
+    const b = setup({ shared: a.shared });
+    await b.h.deleteHistoryEntry('id-1');
+    assert.equal(a.history.saved.has('id-1'), true);
+    assert.equal(b.h.historyUndo, null);
+    assert.equal(b.el.undoBar.hidden, true);
+    assert.match(b.issues.get('history'), /open in another TabScribe view/);
+    assert.equal(a.h.transcriber.store.toText(), 'Shown in the first view.');
+  });
+}
+
+test('a session can be deleted from another view once the view showing it has closed', async () => {
+  const a = setup();
+  await a.h.beginSession();
+  a.say('Closed, then deleted elsewhere.');
+  await a.h.endSession();
+  a.close();
+  const b = setup({ shared: a.shared });
+  await b.h.deleteHistoryEntry('id-1');
+  assert.equal(a.history.saved.has('id-1'), false);
+  assert.equal(b.el.undoBar.hidden, false);
+  assert.equal(b.issues.has('history'), false);
+});
+
+test('deleting a stored session deletes a recovery copy left with it, so no view brings it back', async () => {
+  const a = setup();
+  await a.h.beginSession();
+  a.say('Left in the recovery copy.');
+  await a.h.endSession();
+  await a.h.flushAutosave();
+  a.close();
+  const b = setup({ shared: a.shared });
+  await b.h.deleteHistoryEntry('id-1');
+  assert.equal(await b.copy(), null);
+  const c = setup({ shared: a.shared });
+  assert.equal(await c.h.restoreAutosave(), false);
+  assert.equal(c.h.session, null);
+});
+
+test('deleting a stored session leaves the recovery copy of another session alone', async () => {
+  const a = setup();
+  await a.h.beginSession();
+  a.say('Stored and closed.');
+  await a.h.endSession();
+  a.close();
+  const b = setup({ shared: a.shared });
+  await b.h.beginSession();
+  b.say('Still on screen.');
+  await b.h.flushAutosave();
+  await b.h.deleteHistoryEntry('id-1');
+  assert.equal((await b.copy()).session.id, 'id-2');
+});
+
+test('two views deleting the same stored session at once leave one Undo', async (t) => {
+  // The real History module, once per view, over storage that answers each
+  // call in a later turn, as chrome.storage does.
+  const items = new Map();
+  const later = () => new Promise(setImmediate);
+  globalThis.chrome = { storage: { local: {
+    async get(keys) {
+      await later();
+      return Object.fromEntries([keys].flat().filter(k => items.has(k)).map(k => [k, structuredClone(items.get(k))]));
+    },
+    async set(values) { await later(); for (const [k, v] of Object.entries(values)) items.set(k, structuredClone(v)); },
+    async remove(keys) { await later(); for (const k of [keys].flat()) items.delete(k); },
+    async getKeys() { await later(); return [...items.keys()]; },
+  } } };
+  t.after(() => { delete globalThis.chrome; });
+  const historyA = await import('../extension/history.js?view=a');
+  const historyB = await import('../extension/history.js?view=b');
+  await historyA.save({ id: 'old', title: 'Old', startedAt: 1, updatedAt: 2, endedAt: 3 },
+    { snapshot: { epoch: 0, segments: [] }, micText: null });
+  const a = setup({ shared: { history: historyA } });
+  const b = setup({ shared: { history: historyB, area: a.shared.area, lockSpace: a.shared.lockSpace } });
+  await Promise.all([a.h.deleteHistoryEntry('old'), b.h.deleteHistoryEntry('old')]);
+  assert.equal([a.h.historyUndo, b.h.historyUndo].filter(Boolean).length, 1);
+  assert.equal(items.size, 0);
 });
