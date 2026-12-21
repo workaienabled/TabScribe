@@ -856,6 +856,8 @@ async function beginSession() {
     }
     session = null;
     resetTranscript();
+    // History holds the stopped session: a panel opened now starts empty too.
+    void flushAutosave();
   }
   // Text on screen without a session (restored from an earlier version) joins it.
   session = newSession();
@@ -931,6 +933,9 @@ async function deleteHistoryEntry(id) {
     void refreshHistory();
     return;
   }
+  // Empty the recovery copy now, not after the autosave delay: a panel opened
+  // in between would restore the deleted text, and Record there would save it.
+  if (screen) void flushAutosave();
   historyUndo = { removed, screen };
   el.undoLabel.textContent = 'Session deleted';
   el.undoBar.hidden = false;

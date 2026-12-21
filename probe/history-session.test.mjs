@@ -372,6 +372,27 @@ test('deleting the session on screen deletes its recovery copy', async () => {
   assert.equal(await copy(), null, 'a reopened panel must not bring the deleted text back');
 });
 
+// The debounced write would empty the copy 1.2 s later; a panel opened before
+// then would restore what was just deleted, and Record there would save it again.
+test('deleting the session on screen deletes its recovery copy at once', async () => {
+  const { h, say, copy } = setup();
+  await h.beginSession();
+  say('Confidential remark.');
+  await h.endSession();
+  await h.deleteHistoryEntry(h.session.id);
+  assert.equal(await copy(), null, 'no timer has fired, and the copy is already gone');
+});
+
+test('a delete that fails leaves the recovery copy of the text put back on screen', async () => {
+  const { h, say, copy, history } = setup();
+  await h.beginSession();
+  say('Confidential remark.');
+  await h.endSession();
+  history.remove = async () => { throw new Error('IO error'); };
+  await h.deleteHistoryEntry(h.session.id);
+  assert.match(JSON.stringify(await copy()), /Confidential remark/);
+});
+
 test('Undo of deleting the session on screen writes its recovery copy back', async () => {
   const { h, say, copy, fire } = setup();
   await h.beginSession();
@@ -399,6 +420,15 @@ test('Record after Stop starts the recovery copy afresh', async () => {
   await h.beginSession();
   await fire();
   assert.equal(await copy(), null, 'the stopped session is in History, and the screen is empty');
+});
+
+test('Record after Stop empties the recovery copy at once', async () => {
+  const { h, say, copy } = setup();
+  await h.beginSession();
+  say('First meeting.');
+  await h.endSession();
+  await h.beginSession();
+  assert.equal(await copy(), null, 'no timer has fired; the stopped session is in History');
 });
 
 // Chrome answers stop() with one more final result, after Stop has written
