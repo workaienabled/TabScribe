@@ -45,6 +45,19 @@ test('random rewrites always land on the new text', () => {
   }
 });
 
+// applyText repairs a line its edits got wrong; the edits must not need it.
+test('the edits alone turn the old text into the new', () => {
+  const apply = (text, edits) => edits.reduceRight((t, e) => t.slice(0, e.at) + e.insert + t.slice(e.at + e.remove), text);
+  let seed = 11;
+  const rand = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  const words = ['today', 'today.', 'meet', 'meeting', 'we', ' ', '  ', '\n', 'answer', 'briefly', 'now,', 'Now'];
+  const line = () => Array.from({ length: rand(12) }, () => words[rand(words.length)]).join(rand(3) ? ' ' : '');
+  for (let i = 0; i < 2000; i += 1) {
+    const before = line(), after = line();
+    assert.equal(apply(before, textEdits(before, after)), after, JSON.stringify([before, after]));
+  }
+});
+
 test('an unchanged line is not touched', () => {
   assert.equal(edited('Nothing changes here.', 'Nothing changes here.').calls, 0);
   assert.deepEqual(textEdits('abc', 'abc'), []);
@@ -75,8 +88,38 @@ test('text after the selection end can change without moving the end', () => {
 test('when the selected word itself is replaced, the start moves to that word', () => {
   const node = new TextNode('Put the dog on the bike.');
   const anchor = node.point(node.data.indexOf('dog') + 1);
-  applyText(node, 'Put the doll on the bike.');
-  assert.equal(node.data.slice(anchor.offset), 'doll on the bike.');
+  applyText(node, 'Put the cat on the bike.');
+  assert.equal(node.data.slice(anchor.offset), 'cat on the bike.');
+});
+
+// Chrome's final result usually adds punctuation to a line its interim results
+// left bare, and interim results grow the last word as it is spoken.
+test('punctuation added to the last selected word keeps the word selected', () => {
+  const node = new TextNode('we meet today');
+  const start = node.point(node.data.indexOf('today')), end = node.point(node.data.length);
+  applyText(node, 'we meet today.');
+  assert.equal(node.data.slice(start.offset, end.offset), 'today');
+});
+
+test('a word that grows keeps a selection ending on it from losing it', () => {
+  const node = new TextNode('we meet');
+  const start = node.point(0), end = node.point(node.data.length);
+  applyText(node, 'we meeting');
+  assert.equal(node.data.slice(start.offset, end.offset), 'we meet');
+});
+
+test('a word inserted just before the selection stays outside it', () => {
+  const node = new TextNode('please answer now');
+  const start = node.point(node.data.indexOf('answer')), end = node.point(node.data.indexOf(' now'));
+  applyText(node, 'please briefly answer now');
+  assert.equal(node.data.slice(start.offset, end.offset), 'answer');
+});
+
+test('a word inserted just after the selection stays outside it', () => {
+  const node = new TextNode('please answer now');
+  const start = node.point(0), end = node.point(node.data.indexOf(' answer'));
+  applyText(node, 'please briefly answer now');
+  assert.equal(node.data.slice(start.offset, end.offset), 'please');
 });
 
 test('very long rewrites fall back to one edit between the shared ends', () => {

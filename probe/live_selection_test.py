@@ -142,6 +142,21 @@ def correction_before_the_press_point(ui):
     clear_selection(ui)
 
 
+def punctuation_keeps_the_selected_words(ui):
+    """Chrome's final result adds punctuation its interim results left out."""
+    feed(ui, [(t, True) for t in SETTLED[:3]] + [('Ship the beta on Friday', False)])
+    ui.js("""(() => {
+      const n = document.querySelectorAll('.seg .txt')[3].firstChild;
+      const r = document.createRange(); r.setStart(n, n.data.indexOf('beta')); r.setEnd(n, n.length);
+      getSelection().removeAllRanges(); getSelection().addRange(r);
+    })()""")
+    update(ui, 3, 'Ship the beta on Friday.', True)
+    selected = ui.js('getSelection().toString()')
+    ui.check('punctuation added as a line is finalized keeps the selected words selected',
+             selected == 'beta on Friday', selected)
+    clear_selection(ui)
+
+
 def backward_drag_is_not_scrolled(ui):
     feed(ui, [(t, True) for t in SETTLED])
     ui.js("document.getElementById('transcript').scrollTop = 1e6")
@@ -166,6 +181,7 @@ if __name__ == '__main__':
         setup(ui)
         hold_until_sentence_ends(ui)
         correction_before_the_press_point(ui)
+        punctuation_keeps_the_selected_words(ui)
         backward_drag_is_not_scrolled(ui)
         ui.shot('live-selection')
     except Exception:
