@@ -239,6 +239,31 @@ def clearing(ui):
              ui.js(ROWS) == ['You: After the clear.'], ui.js(ROWS))
 
 
+def your_lines_alone(ui):
+    # Record after Stop starts an empty screen; only you speak, enough to scroll.
+    mics = ui.js("recognizers.filter(r => r.who === 'mic').length")
+    ui.js("document.getElementById('recordBtn').click()")
+    ui.chrome.wait_for_js(ui.sid, "!document.getElementById('recordBtn').disabled"
+                          " && /Stopped/.test(document.getElementById('status').textContent)", timeout=10)
+    ui.js("document.getElementById('recordBtn').click()")
+    ui.chrome.wait_for_js(ui.sid, f"recognizers.filter(r => r.who === 'mic').length > {mics}"
+                          " && /Listening/.test(document.getElementById('status').textContent)", timeout=10)
+    for i in range(30):
+        say(ui, 'mic', f'My own point number {i}, while the meeting stays silent.')
+    settle(ui, 'number 29')
+    ui.js("document.getElementById('transcript').scrollTop = 0")
+    time.sleep(.4)
+    shown = ui.js("({ rows: document.querySelectorAll('#transcript .seg').length,"
+                  " jump: !document.getElementById('jumpLatestBtn').hidden })")
+    ui.check('Back to live is offered when your own lines alone fill the view',
+             shown['rows'] == 30 and shown['jump'], shown)
+    ui.js("document.getElementById('jumpLatestBtn').click()")
+    time.sleep(.4)
+    end = ui.js("(() => { const t = document.getElementById('transcript');"
+                " return t.scrollHeight - t.scrollTop - t.clientHeight < 2; })()")
+    ui.check('Back to live returns to your latest line', end, end)
+
+
 if __name__ == '__main__':
     ui = UI()
     try:
@@ -249,6 +274,7 @@ if __name__ == '__main__':
             remembered(ui, downloads)
             coupling(ui)
             clearing(ui)
+            your_lines_alone(ui)
     except Exception:
         ui.cleanup()
         raise

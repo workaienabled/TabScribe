@@ -470,7 +470,8 @@ function refreshJumpButton() {
   // button that puts the pointer at the edge, and Chrome then auto-scrolls the
   // drag past the line where the press began. It appears after the release.
   if (pointerSelecting && el.jumpLatest.hidden) return;
-  el.jumpLatest.hidden = !lastStore || lastStore.isEmpty() || nearLatest();
+  // Rows drawn from either side: with You on, your own lines alone can fill the view.
+  el.jumpLatest.hidden = nodes.size === 0 || nearLatest();
 }
 
 el.transcript.addEventListener('scroll', () => {
