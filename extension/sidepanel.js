@@ -961,7 +961,7 @@ async function undoHistoryDelete() {
     // this text comes from memory: write it back.
     void flushAutosave();
   }
-  let restored = backOnScreen;
+  let restored = false;
   if (entry) {
     try {
       await history.restore(entry);
@@ -970,11 +970,10 @@ async function undoHistoryDelete() {
       showIssue('history');
     } catch (e) {
       showIssue('history', `Could not put the session back in History: ${e?.message || e}.`);
-      if (!backOnScreen) {
-        // Its text now exists only in this Undo: keep it for another try.
-        historyUndo = undo;
-        el.undoBar.hidden = false;
-      }
+      // Keep it for another try: a stored session's text now exists only in
+      // this Undo, and one put back on screen is still missing from History.
+      historyUndo = undo;
+      el.undoBar.hidden = false;
     }
   }
   if (restored) confirmAction('Session restored', 'Session restored.');

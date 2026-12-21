@@ -546,6 +546,29 @@ test('an Undo that cannot put a stored session back keeps it for another try, an
   assert.match(announced.at(-1), /restored/i);
 });
 
+test('an Undo that puts the screen back but cannot write History keeps Undo, and says so', async () => {
+  const { h, el, say, history, issues } = setup();
+  await h.beginSession();
+  say('Budget approved.');
+  await h.endSession();
+  const id = h.session.id;
+  const announced = [];
+  h.confirmAction = (toast, status) => announced.push(status);
+  await h.deleteHistoryEntry(id);
+  const restore = history.restore;
+  history.restore = async () => { throw new Error('QUOTA_BYTES quota exceeded'); };
+  await h.undoHistoryDelete();
+  assert.equal(h.hasTranscriptText(), true, 'the screen is back');
+  assert.match(issues.get('history') ?? '', /Could not put the session back in History/);
+  assert.ok(!announced.some(s => /restored/i.test(s)), announced.join(' | '));
+  assert.equal(el.undoBar.hidden, false, 'Undo is still offered: History does not hold the session');
+  history.restore = restore;
+  await h.undoHistoryDelete();
+  assert.equal(savedText(history, id), 'Budget approved.');
+  assert.equal(el.undoBar.hidden, true);
+  assert.match(announced.at(-1), /restored/i);
+});
+
 test('deleting a session another view already deleted offers no Undo', async () => {
   const { h, el } = setup();
   await h.deleteHistoryEntry('gone');
